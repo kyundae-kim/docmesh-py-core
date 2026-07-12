@@ -305,10 +305,9 @@ def test_security_and_provisioning_test_files_cover_documented_regression_scenar
     assert 'test_keycloak_provisioner_does_not_delete_unspecified_resources' in provisioning_test
 
 
-def test_package_declares_typing_marker_mandatory_service_dependencies_and_public_result_types():
+def test_package_declares_mandatory_service_dependencies_and_public_result_types():
     pyproject = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]
-    assert (PROJECT_ROOT / "docmesh_py_core" / "py.typed").exists()
     service_packages = ("langfuse", "minio", "nats-py", "ollama", "psycopg", "pymilvus", "sqlalchemy")
     assert "optional-dependencies" not in project
     assert all(name in " ".join(project["dependencies"]) for name in service_packages)

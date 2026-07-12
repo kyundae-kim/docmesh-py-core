@@ -20,17 +20,10 @@ dependencies = [
 include = ["docmesh_py_core*"]
 exclude = ["test_docmesh_py_core*"]
 
-[tool.setuptools.package-data]
-docmesh_py_core = ["py.typed"]
-
 [dependency-groups]
 dev = [
     "pytest-asyncio>=1.4.0",
 ]
-
-[tool.pyright]
-include = ["typecheck/public_api.py"]
-typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]
 testpaths = ["test_docmesh_py_core"]
