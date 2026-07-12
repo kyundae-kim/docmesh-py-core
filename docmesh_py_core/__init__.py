@@ -20,9 +20,11 @@ from .config import (
 )
 from .factories import (
     NatsConnectionBuilder,
+    ServiceBundle,
     ServiceClientError,
     ServiceClientWrapper,
     ServiceClientWrapperError,
+    assemble_services,
     close_service_clients,
     create_keycloak_client,
     create_langfuse_client,
@@ -74,6 +76,7 @@ __all__ = [
     "NatsConfig",
     "OllamaConfig",
     "PostgresConfig",
+    "ServiceBundle",
     "ServiceClientError",
     "ServiceClientWrapper",
     "ServiceClientWrapperError",
@@ -82,6 +85,7 @@ __all__ = [
     "SqliteConfig",
     "TokenValidationError",
     "build_service_log_event",
+    "assemble_services",
     "check_all_services",
     "close_service_clients",
     "create_keycloak_client",

@@ -60,6 +60,10 @@
 5. 다른 서비스는 팩토리 호출 시 클라이언트 객체를 즉시 생성할 수 있다.
 6. PostgreSQL과 SQLite는 같은 진입점이 아니라 별도 factory를 사용한다.
 7. 종료가 필요한 클라이언트는 명시적 종료 인터페이스를 제공해야 한다.
+8. 동기 서비스 조립 결과는 configs, clients, checks, selected services와 일괄 종료 인터페이스를 제공해야 한다.
+9. 조립 시 선택적으로 startup healthcheck를 수행하고 실패 시 생성된 리소스를 정리해야 한다.
+10. PostgreSQL과 SQLite factory는 추가 SQLAlchemy engine 옵션과 connect arguments 병합을 지원해야 한다.
+11. NATS 비동기 lifecycle은 동기 서비스 bundle과 분리해야 한다.
 
 ### FR-3. SQLite
 

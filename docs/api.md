@@ -34,6 +34,7 @@ from docmesh_py_core import (
     NatsConfig,
     OllamaConfig,
     PostgresConfig,
+    ServiceBundle,
     ServiceClientError,
     ServiceClientWrapper,
     ServiceClientWrapperError,
@@ -41,6 +42,7 @@ from docmesh_py_core import (
     ServiceHealthStatus,
     SqliteConfig,
     TokenValidationError,
+    assemble_services,
     build_service_log_event,
     check_all_services,
     close_service_clients,
@@ -197,20 +199,22 @@ assert settings.sqlite is not None
 - 내부적으로 `KeycloakAuthService(config)`를 생성합니다.
 - `check()` / `ping()`는 `fetch_access_token()`을 호출합니다.
 
-### `create_postgres_client(config: PostgresConfig) -> ServiceClientWrapper`
+### `create_postgres_client(config: PostgresConfig, *, engine_options=None) -> ServiceClientWrapper[Engine]`
 
 - SQLAlchemy engine을 생성합니다.
 - `config.dsn`이 있으면 그 값을 사용하고, 없으면 host/db/user/password 조합으로 URL을 만듭니다.
 - `check()` / `ping()`는 `SELECT 1`을 실행합니다.
 - `close()`는 내부 `dispose()`를 호출합니다.
+- `engine_options`는 SQLAlchemy `create_engine()` 옵션을 확장하며, 중첩된 `connect_args`는 기본 연결 옵션과 병합됩니다.
 
-### `create_sqlite_client(config: SqliteConfig) -> ServiceClientWrapper`
+### `create_sqlite_client(config: SqliteConfig, *, engine_options=None) -> ServiceClientWrapper[Engine]`
 
 - SQLAlchemy engine을 생성합니다.
 - `config.path == ":memory:"`를 지원합니다.
 - `readonly`, `enable_wal`, `busy_timeout_ms`를 반영합니다.
 - `check()` / `ping()`는 `SELECT 1`을 실행합니다.
 - `close()`는 내부 `dispose()`를 호출합니다.
+- `engine_options`와 `connect_args`를 추가하거나 기본값 위에 덮어쓸 수 있습니다.
 
 ### `create_minio_client(config: MinioConfig) -> ServiceClientWrapper`
 
@@ -275,6 +279,21 @@ underlying `client`의 타입을 보존합니다.
 ### `close_service_clients(clients: Iterable[Any]) -> None`
 
 여러 wrapper/client에 대해 `close()`를 순회 호출합니다. `None` 값은 무시합니다.
+
+### `assemble_services(...) -> ServiceBundle`
+
+mapping 기반 설정 로딩, available 서비스 탐지, required/one-of 검증, 클라이언트 생성과 선택적 startup healthcheck를 한 번에 수행합니다.
+
+- `services`: 탐색할 서비스 후보
+- `required`: 반드시 구성되어야 하는 서비스
+- `one_of`: 각 그룹에서 하나 이상 필요한 대안 서비스 조합
+- `engine_options`: `postgres`/`sqlite`별 SQLAlchemy 옵션
+- `check_on_startup`: 생성 직후 healthcheck 실행 여부
+- `parallel_healthchecks`: startup healthcheck 병렬 실행 여부
+
+`ServiceBundle`은 `configs`, `clients`, `checks`, `selected_services`를 제공하며 `check()`, `close()`와 context manager를 지원합니다. startup healthcheck가 실패하면 이미 생성된 클라이언트를 닫은 뒤 예외를 다시 발생시킵니다.
+
+NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 제외되며 `create_nats_client()`로 별도 생성해야 합니다.
 
 ### `check_all_services(service_checks, *, required_services=None, timer=time.perf_counter, parallel=False)`
 

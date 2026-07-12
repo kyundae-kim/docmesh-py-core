@@ -12,8 +12,10 @@ pytestmark = [pytest.mark.unit]
 from docmesh_py_core.config import load_service_configs as _runtime_load_service_configs
 from docmesh_py_core.factories import (
     NatsConnectionBuilder,
+    ServiceBundle,
     ServiceClientWrapper,
     ServiceClientWrapperError,
+    assemble_services,
     close_service_clients,
     create_keycloak_client,
     create_langfuse_client,
@@ -224,6 +226,101 @@ def test_create_postgres_client_builds_expected_sqlalchemy_url(monkeypatch):
     postgres_url = postgres_ctor.call_args.args[0]
     assert isinstance(postgres_url, URL)
     assert postgres_url.render_as_string(hide_password=True) == "postgresql+psycopg://docmesh:***@db.example.com:5432/app"
+
+
+def test_create_postgres_client_merges_engine_options_over_defaults(monkeypatch):
+    postgres_ctor = Mock(return_value=Mock(name="postgres-engine"))
+    monkeypatch.setattr("docmesh_py_core.factories.create_engine", postgres_ctor)
+
+    create_postgres_client(
+        _settings().postgres,
+        engine_options={
+            "pool_pre_ping": True,
+            "pool_size": 9,
+            "connect_args": {"application_name": "dms"},
+        },
+    )
+
+    assert postgres_ctor.call_args.kwargs["pool_pre_ping"] is True
+    assert postgres_ctor.call_args.kwargs["pool_size"] == 9
+    assert postgres_ctor.call_args.kwargs["max_overflow"] == 10
+    assert postgres_ctor.call_args.kwargs["connect_args"] == {
+        "connect_timeout": 10,
+        "sslmode": "prefer",
+        "application_name": "dms",
+    }
+
+
+def test_create_sqlite_client_merges_engine_and_connect_options(monkeypatch):
+    sqlite_engine = Mock(name="sqlite-engine")
+    sqlite_ctor = Mock(return_value=sqlite_engine)
+    monkeypatch.setattr("docmesh_py_core.factories.create_engine", sqlite_ctor)
+    monkeypatch.setattr("docmesh_py_core.factories._configure_sqlite_engine", Mock())
+
+    create_sqlite_client(
+        _sqlite_settings().sqlite,
+        engine_options={
+            "echo": True,
+            "connect_args": {"check_same_thread": True},
+        },
+    )
+
+    assert sqlite_ctor.call_args.kwargs == {
+        "echo": True,
+        "connect_args": {"timeout": 5.0, "check_same_thread": True},
+    }
+
+
+def test_assemble_services_builds_typed_lifecycle_bundle(monkeypatch):
+    sqlite_wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
+    minio_wrapper = ServiceClientWrapper(client=Mock(), service_name="minio", healthcheck=Mock())
+    monkeypatch.setattr("docmesh_py_core.factories.create_sqlite_client", Mock(return_value=sqlite_wrapper))
+    monkeypatch.setattr("docmesh_py_core.factories.create_minio_client", Mock(return_value=minio_wrapper))
+
+    bundle = assemble_services(
+        {
+            "SQLITE_PATH": ":memory:",
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access",
+            "MINIO_SECRET_KEY": "secret",
+        },
+        services={"postgres", "sqlite", "minio"},
+        required={"minio"},
+        one_of=({"postgres", "sqlite"},),
+        check_on_startup=True,
+    )
+
+    assert isinstance(bundle, ServiceBundle)
+    assert bundle.selected_services == frozenset({"sqlite", "minio"})
+    assert bundle.clients == {"sqlite": sqlite_wrapper, "minio": minio_wrapper}
+    sqlite_wrapper.healthcheck.assert_called_once_with()
+    minio_wrapper.healthcheck.assert_called_once_with()
+
+    bundle.close()
+
+    sqlite_wrapper.client.close.assert_called_once_with()
+    minio_wrapper.client.close.assert_called_once_with()
+
+
+def test_service_bundle_context_manager_closes_clients(monkeypatch):
+    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
+    monkeypatch.setattr("docmesh_py_core.factories.create_sqlite_client", Mock(return_value=wrapper))
+
+    with assemble_services(
+        {"SQLITE_PATH": ":memory:"},
+        services={"sqlite"},
+        required={"sqlite"},
+    ) as bundle:
+        assert bundle.clients["sqlite"] is wrapper
+
+    wrapper.client.close.assert_called_once_with()
+
+
+def test_service_bundle_and_assembly_are_public_package_exports():
+    import docmesh_py_core as package_root
+
+    assert package_root.ServiceBundle is ServiceBundle
+    assert package_root.assemble_services is assemble_services
 
 
 def test_create_service_specific_default_clients(monkeypatch):

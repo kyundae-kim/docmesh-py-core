@@ -77,6 +77,8 @@ v0.1.3에서는 아래를 제공한다.
 - PostgreSQL과 SQLite는 **서로 다른 factory 함수**(`create_postgres_client`, `create_sqlite_client`)를 사용하되, 공통 wrapper 인터페이스(`check`, `close`)를 따른다.
 - NATS만 builder를 반환하고 실제 네트워크 연결을 지연시킨다.
 - 나머지 서비스는 factory 호출 시 underlying client를 즉시 생성할 수 있다.
+- 동기 서비스는 설정, 클라이언트, 상태 확인, 종료를 묶은 lifecycle bundle로 조립할 수 있어야 한다.
+- PostgreSQL/SQLite factory는 제품별 SQLAlchemy engine 옵션 확장을 지원해야 한다.
 
 ### PR-3. SQLite 지원
 
