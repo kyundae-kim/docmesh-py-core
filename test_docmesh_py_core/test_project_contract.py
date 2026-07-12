@@ -238,7 +238,7 @@ def test_package_root_exports_service_specific_config_api_and_docs_document_load
     assert '"load_service_configs"' in package_init
     assert '"KeycloakConfig"' in package_init
     assert '"CommonConfig"' in package_init
-    assert '### 권장 public config entrypoint' in api_doc
+    assert '### Direct API용 config entrypoint' in api_doc
     assert 'KeycloakAuthService(keycloak)' in api_doc
     assert 'create_postgres_client' in api_doc
     assert 'close_service_clients' in api_doc
@@ -255,11 +255,12 @@ def test_package_root_exports_service_specific_config_api_and_docs_document_load
     assert 'KeycloakConfig()' in examples_doc
     assert '서비스별 config class(`CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig` 등)' in config_doc
     assert 'load_settings' not in config_doc
-    assert '이 패키지는 보통 세 가지 방식으로 시작합니다.' in readme
-    assert '### A. 서비스별 config class를 직접 사용하는 경로' in readme
+    assert '이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.' in readme
+    assert '### A. 권장: 동기 서비스 assembly 경로' in readme
+    assert '### C. 필요 시: 서비스별 direct API 경로' in readme
     assert 'KeycloakAuthService(keycloak)' in readme
-    assert '2. `CommonConfig()` 또는 필요한 `*Config()` 직접 생성' in readme
-    assert '`load_service_configs()`가 서비스 묶음 로더의 기본 경로입니다.' in readme
+    assert '`assemble_services()` 또는 `assemble_service_runtime()`을 우선 권장합니다.' in readme
+    assert '서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.' in readme
     assert 'create_*_client()' in readme
 
 

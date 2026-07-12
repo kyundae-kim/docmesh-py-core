@@ -6,19 +6,25 @@
 - 환경변수 계약은 [config.md](./config.md)
 - 기본 소개는 [README](../README.md)
 
-## 1. 가장 작은 성공 예제
+## 1. 권장: 가장 작은 assembly 성공 예제
 
 ```python
-from docmesh_py_core import create_postgres_client, load_service_configs
+from docmesh_py_core import assemble_services
 
-settings = load_service_configs(services={"postgres"})
-postgres = create_postgres_client(settings.require_postgres())
+bundle = assemble_services(
+    {"SQLITE_PATH": ":memory:"},
+    services={"sqlite"},
+    required={"sqlite"},
+    check_on_startup=True,
+)
 
-postgres.check()
-postgres.close()
+with bundle:
+    bundle.clients["sqlite"].check()
 ```
 
-## 1.1 서비스별 config class를 직접 쓰는 예시
+일반 애플리케이션 lifecycle에는 **assembly-first, direct-api-when-needed** 정책을 적용합니다. 동기 서비스는 `assemble_services()`, NATS 또는 async lifecycle은 `assemble_service_runtime()`을 우선 사용합니다. 서비스별 config/factory API는 아래와 같은 직접 사용 상황에 둡니다.
+
+## 1.1 필요 시: 서비스별 config class를 직접 쓰는 예시
 
 ```python
 from docmesh_py_core import CommonConfig, KeycloakAuthService, KeycloakConfig
@@ -66,30 +72,28 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from docmesh_py_core import (
-    close_service_clients,
-    create_minio_client,
-    create_postgres_client,
-    load_service_configs,
+    assemble_services,
 )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings = load_service_configs(services={"postgres", "minio"})
-    postgres = create_postgres_client(settings.require_postgres())
-    minio = create_minio_client(settings.require_minio())
-
-    app.state.settings = settings
-    app.state.postgres = postgres
-    app.state.minio = minio
-
-    postgres.check()
-    minio.check()
-
-    try:
+    bundle = assemble_services(
+        {
+            "POSTGRES_DSN": "postgresql+psycopg://user:password@localhost/docmesh",
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access-key",
+            "MINIO_SECRET_KEY": "secret-key",
+        },
+        services={"postgres", "minio"},
+        required={"postgres", "minio"},
+        check_on_startup=True,
+    )
+    with bundle:
+        app.state.services = bundle
+        app.state.postgres = bundle.clients["postgres"]
+        app.state.minio = bundle.clients["minio"]
         yield
-    finally:
-        close_service_clients([postgres, minio])
 
 
 app = FastAPI(lifespan=lifespan)
@@ -97,9 +101,8 @@ app = FastAPI(lifespan=lifespan)
 
 포인트:
 
-- `load_service_configs()`는 startup 시 한 번만 호출
-- 필요한 서비스만 `create_*_client()`로 조립
-- 종료 시 `close_service_clients()` 호출
+- `assemble_services()`가 설정 탐색, 필수 서비스 검증, client 생성, startup healthcheck를 한 번에 처리
+- `with bundle:` 종료 시 생성된 client를 정리
 
 NATS를 포함하거나 event loop 안에서 health/close를 수행할 때는 async runtime을 사용합니다.
 

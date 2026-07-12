@@ -121,13 +121,21 @@ from docmesh_py_core import (
 
 ## 2. 권장 사용 흐름
 
-대부분의 소비 애플리케이션은 아래 순서로 사용합니다.
+이 라이브러리는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
 
-1. 환경변수 준비
-2. `CommonConfig()` 또는 `load_service_configs()` 호출
-3. 필요한 서비스만 `create_*_client()`로 조립
-4. 시작 시점에 `check()` 또는 `check_all_services()` 실행
-5. 종료 시 `close_service_clients()` 또는 개별 `close()` 호출
+| 상황 | 우선 API | direct API가 필요한 경우 |
+| --- | --- | --- |
+| 동기 서비스 lifecycle 조립 | `assemble_services()` | 특정 SDK factory hook 또는 client lifecycle을 직접 제어할 때 |
+| NATS 또는 async lifecycle 조립 | `assemble_service_runtime()` | NATS builder/SDK 연결을 직접 제어할 때 |
+| Keycloak 토큰/JWT 기능만 사용 | `KeycloakAuthService(KeycloakConfig())` | 해당 direct API가 기본 경로 |
+| CLI, 배치, 단일 서비스 테스트 | 서비스별 `*Config()` + `create_*_client()` | 해당 direct API가 기본 경로 |
+
+일반 애플리케이션은 아래 순서로 assembly API를 사용합니다.
+
+1. 환경변수 또는 명시적 mapping 준비
+2. 동기 서비스는 `assemble_services()`, NATS/async 서비스는 `await assemble_service_runtime()` 호출
+3. `required`, `one_of`, `check_on_startup`으로 구성·startup 정책 선언
+4. `ServiceBundle` 또는 `ServiceRuntime`의 context manager로 lifecycle 관리
 
 주의:
 
@@ -137,9 +145,9 @@ from docmesh_py_core import (
 
 ## 3. Service config API
 
-### 권장 public config entrypoint
+### Direct API용 config entrypoint
 
-서비스별 설정만 필요하면 aggregate `ServiceConfigs`보다 서비스별 config class 직접 생성을 우선 사용하는 것을 권장합니다.
+서비스별 config class 직접 생성은 direct-api-when-needed 경로입니다. 일반 애플리케이션 lifecycle 조립에는 먼저 [assembly API](#5-공통-wrapper--helper-api)의 `assemble_services()` 또는 `assemble_service_runtime()`을 고려하세요.
 
 - 공통: `CommonConfig()`
 - Keycloak discovery 전용: `KeycloakDiscoveryConfig()`
@@ -240,7 +248,7 @@ assert settings.sqlite is not None
 
 ## 4. Client creation API
 
-현재 권장 경로는 서비스별 `create_*_client()` 함수입니다.
+서비스별 `create_*_client()` 함수는 direct-api-when-needed 경로입니다. 일반 애플리케이션 lifecycle 조립에는 `assemble_services()` 또는 `assemble_service_runtime()`을 우선 사용합니다.
 
 모든 factory는 테스트와 특수 실행 환경을 위해 keyword-only `client_factory` hook을 제공합니다. NATS는 `connect_factory`, SQLite는 추가로 `configure_engine`을 지원합니다.
 

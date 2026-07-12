@@ -13,6 +13,8 @@
 ## 1. 공통 원칙
 
 - 모든 서비스 설정은 환경변수에서 읽습니다.
+- 애플리케이션 lifecycle 조립은 **assembly-first**로 `assemble_services()` 또는 `assemble_service_runtime()`을 우선 사용합니다.
+- 서비스별 config class와 `create_*_client()`는 Keycloak 기능 직접 사용, CLI·배치, 테스트, SDK별 확장 hook 제어 같은 **direct-api-when-needed** 상황에 사용합니다.
 - 공백 문자열은 미설정(`None`)으로 처리합니다.
 - Boolean 값은 `true` / `false`만 허용합니다.
 - 숫자형 값은 타입과 범위를 검증합니다.
