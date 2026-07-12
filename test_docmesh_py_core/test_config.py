@@ -13,6 +13,7 @@ pytestmark = [pytest.mark.unit]
 from docmesh_py_core.config import (
     CommonConfig,
     ConfigError,
+    ConfigIssue,
     KeycloakDiscoveryConfig,
     KeycloakConfig,
     LangfuseConfig,
@@ -23,6 +24,7 @@ from docmesh_py_core.config import (
     PostgresConfig,
     ServiceConfigs,
     SqliteConfig,
+    load_available_service_configs,
     load_service_configs as _runtime_load_service_configs,
     validate_runtime_security,
 )
@@ -72,6 +74,77 @@ def test_common_config_defaults():
     assert isinstance(config, CommonConfig)
     assert config.env == "development"
     assert config.healthcheck_enabled is True
+
+
+def test_load_service_configs_reads_only_the_supplied_mapping(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SQLITE_PATH", "/ambient/should-not-be-used.db")
+
+    settings = _runtime_load_service_configs(
+        {"SQLITE_PATH": ":memory:"},
+        services={"sqlite"},
+    )
+
+    assert settings.sqlite is not None
+    assert settings.sqlite.path == ":memory:"
+
+
+def test_load_service_configs_mapping_does_not_mutate_process_environment(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SQLITE_PATH", "/ambient/original.db")
+
+    _runtime_load_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
+
+    import os
+
+    assert os.environ["SQLITE_PATH"] == "/ambient/original.db"
+
+
+def test_load_available_service_configs_returns_none_for_absent_services():
+    settings = load_available_service_configs(
+        {
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access",
+            "MINIO_SECRET_KEY": "secret",
+        },
+        services={"postgres", "sqlite", "minio"},
+    )
+
+    assert settings.postgres is None
+    assert settings.sqlite is None
+    assert settings.minio is not None
+
+
+def test_load_available_service_configs_rejects_partial_service_configuration():
+    with pytest.raises(ConfigError) as exc_info:
+        load_available_service_configs(
+            {"POSTGRES_HOST": "db.example.com"},
+            services={"postgres"},
+        )
+
+    assert exc_info.value.issues
+    assert all(isinstance(issue, ConfigIssue) for issue in exc_info.value.issues)
+    assert exc_info.value.issues[0].service == "postgres"
+    assert {issue.env_key for issue in exc_info.value.issues} >= {
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+    }
+
+
+def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DOCMESH_ENV", "ambient")
+
+    settings = _runtime_load_service_configs(
+        {
+            "DOCMESH_ENV": "mapping",
+            "LANGFUSE_HOST": "https://langfuse.example.com",
+            "LANGFUSE_PUBLIC_KEY": "public",
+            "LANGFUSE_SECRET_KEY": "secret",
+        },
+        services={"langfuse"},
+    )
+
+    assert settings.langfuse is not None
+    assert settings.langfuse.environment == "mapping"
 
 
 def test_postgres_config_raises_when_required_env_is_missing():

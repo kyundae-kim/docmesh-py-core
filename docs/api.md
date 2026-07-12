@@ -16,6 +16,7 @@ from docmesh_py_core import (
     AuthenticatedUser,
     CommonConfig,
     ConfigError,
+    ConfigIssue,
     HealthCheckError,
     KeycloakAuthService,
     KeycloakConfig,
@@ -50,6 +51,7 @@ from docmesh_py_core import (
     create_ollama_client,
     create_postgres_client,
     create_sqlite_client,
+    load_available_service_configs,
     load_service_configs,
     mask_sensitive_value,
     retry_call,
@@ -121,9 +123,11 @@ assert isinstance(common.env, str)
 assert keycloak.client_id
 ```
 
-### 3.2 `load_service_configs(*, services=None) -> ServiceConfigs`
+### 3.2 `load_service_configs(env=None, *, services=None) -> ServiceConfigs`
 
-현재 프로세스 환경변수에서 설정을 읽고 검증합니다.
+설정을 읽고 검증합니다. `env`를 생략하면 현재 프로세스 환경변수를 읽고,
+`Mapping[str, str]`을 전달하면 해당 mapping만 사용하며 `os.environ`과 병합하거나
+수정하지 않습니다.
 
 주요 동작:
 
@@ -133,21 +137,31 @@ assert keycloak.client_id
 - 선택된 서비스에서 필수 env가 없거나 타입/범위 검증에 실패하면 `ConfigError`가 발생합니다.
 - 마지막에 `validate_runtime_security()`를 호출해 production 계열 보안 제약을 확인합니다.
 
+### 3.3 `load_available_service_configs(env, *, services=None) -> ServiceConfigs`
+
+명시한 후보 서비스 중 관련 prefix가 존재하는 서비스만 로딩합니다.
+
+- 관련 키가 전혀 없는 서비스는 결과에서 `None`입니다.
+- 관련 키가 하나라도 있지만 설정이 불완전하면 `ConfigError`가 발생합니다.
+- 단순 prefix 존재를 유효한 설정으로 간주하지 않고 실제 config validation을 수행합니다.
+
+PostgreSQL과 SQLite 같은 대안 서비스 후보를 전역 backend selector 없이 탐색할 때 사용할 수 있습니다.
+
 예시:
 
 ```python
-from docmesh_py_core import create_nats_client, create_sqlite_client, load_service_configs
+from docmesh_py_core import load_available_service_configs
 
-settings = load_service_configs(services={"sqlite", "nats"})
+settings = load_available_service_configs(
+    {"SQLITE_PATH": ":memory:"},
+    services={"postgres", "sqlite"},
+)
 
-sqlite = create_sqlite_client(settings.sqlite)
-builder = create_nats_client(settings.nats)
-
-assert settings.keycloak is None
-assert settings.minio is None
+assert settings.postgres is None
+assert settings.sqlite is not None
 ```
 
-### 3.3 `ServiceConfigs`
+### 3.4 `ServiceConfigs`
 
 서비스 설정 묶음 dataclass입니다.
 
@@ -236,7 +250,8 @@ postgres.close()
 
 ### `ServiceClientWrapper`
 
-서비스 클라이언트를 표준 인터페이스로 감싸는 wrapper입니다.
+서비스 클라이언트를 표준 인터페이스로 감싸는 `ServiceClientWrapper[T]` 제네릭 wrapper입니다.
+underlying `client`의 타입을 보존합니다.
 
 주요 메서드:
 

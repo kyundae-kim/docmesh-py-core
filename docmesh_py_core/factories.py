@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 import inspect
 from pathlib import Path
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 from langfuse import Langfuse
 from minio import Minio
@@ -11,7 +11,7 @@ from nats import connect as nats_connect
 from ollama import Client as OllamaClient
 from pymilvus import MilvusClient
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import Engine, URL, make_url
 
 from .config import KeycloakConfig, LangfuseConfig, MilvusConfig, MinioConfig, NatsConfig, OllamaConfig, PostgresConfig, SqliteConfig
 from .function_logging import log_function_boundary
@@ -19,6 +19,7 @@ from .keycloak import KeycloakAuthService
 from .security import mask_sensitive_value
 
 HealthCheck = Callable[[], Any]
+ClientT = TypeVar('ClientT')
 
 
 class ServiceClientError(RuntimeError):
@@ -37,8 +38,8 @@ class ServiceClientWrapperError(ServiceClientError):
 
 
 @dataclass
-class ServiceClientWrapper:
-    client: Any
+class ServiceClientWrapper(Generic[ClientT]):
+    client: ClientT
     healthcheck: HealthCheck
     service_name: str = 'unknown'
     close_fn: Callable[[], Any] | None = None
@@ -134,7 +135,7 @@ def create_keycloak_client(config: KeycloakConfig) -> ServiceClientWrapper:
 
 
 @log_function_boundary()
-def create_postgres_client(config: PostgresConfig) -> ServiceClientWrapper:
+def create_postgres_client(config: PostgresConfig) -> ServiceClientWrapper[Engine]:
     client = create_engine(
         _postgres_url(config),
         pool_size=config.pool_size,
@@ -145,7 +146,7 @@ def create_postgres_client(config: PostgresConfig) -> ServiceClientWrapper:
 
 
 @log_function_boundary()
-def create_sqlite_client(config: SqliteConfig) -> ServiceClientWrapper:
+def create_sqlite_client(config: SqliteConfig) -> ServiceClientWrapper[Engine]:
     client = create_engine(
         _sqlite_url(config),
         connect_args={'timeout': config.busy_timeout_ms / 1000, 'check_same_thread': False},
@@ -155,7 +156,7 @@ def create_sqlite_client(config: SqliteConfig) -> ServiceClientWrapper:
 
 
 @log_function_boundary()
-def create_minio_client(config: MinioConfig) -> ServiceClientWrapper:
+def create_minio_client(config: MinioConfig) -> ServiceClientWrapper[Minio]:
     client = Minio(
         config.endpoint,
         access_key=config.access_key,

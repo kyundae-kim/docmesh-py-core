@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from typing import get_type_hints
 from unittest.mock import AsyncMock, Mock
 
+from minio import Minio
 import pytest
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, Engine
 
 pytestmark = [pytest.mark.unit]
 
@@ -94,6 +96,16 @@ def test_service_client_wrapper_wraps_healthcheck_failures_in_standardized_error
     assert exc_info.value.error_type == "runtime_error"
     assert "super-secret" not in str(exc_info.value)
     assert "***" in str(exc_info.value)
+
+
+def test_database_and_minio_factories_expose_typed_wrappers():
+    postgres_return = get_type_hints(create_postgres_client)["return"]
+    sqlite_return = get_type_hints(create_sqlite_client)["return"]
+    minio_return = get_type_hints(create_minio_client)["return"]
+
+    assert postgres_return == ServiceClientWrapper[Engine]
+    assert sqlite_return == ServiceClientWrapper[Engine]
+    assert minio_return == ServiceClientWrapper[Minio]
 
 
 def test_close_service_clients_closes_only_clients_that_support_close():

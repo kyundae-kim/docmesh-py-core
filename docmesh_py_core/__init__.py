@@ -1,6 +1,7 @@
 from .config import (
     CommonConfig,
     ConfigError,
+    ConfigIssue,
     KeycloakDiscoveryConfig,
     KeycloakConfig,
     LangfuseConfig,
@@ -11,6 +12,7 @@ from .config import (
     PostgresConfig,
     ServiceConfigs,
     SqliteConfig,
+    load_available_service_configs,
     load_service_configs,
     validate_runtime_security,
 )
@@ -51,6 +53,7 @@ __all__ = [
     "AuthenticatedUser",
     "CommonConfig",
     "ConfigError",
+    "ConfigIssue",
     "KeycloakDiscoveryConfig",
     "KeycloakConfig",
     "configure_logging",
@@ -85,6 +88,7 @@ __all__ = [
     "create_ollama_client",
     "create_postgres_client",
     "create_sqlite_client",
+    "load_available_service_configs",
     "load_service_configs",
     "mask_sensitive_value",
     "retry_call",

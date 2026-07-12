@@ -16,7 +16,10 @@
 - 숫자형 값은 타입과 범위를 검증합니다.
 - 서비스별 config class(`CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig` 등)를 직접 생성하면 필요한 설정만 검증할 수 있습니다.
 - `load_service_configs(services={...})`를 사용하면 필요한 서비스만 선택적으로 검증/로딩할 수 있습니다.
+- `load_service_configs(env, services={...})`에 mapping을 전달하면 프로세스 환경을 수정하지 않고 해당 mapping만 설정 소스로 사용합니다.
+- `load_available_service_configs(env, services={...})`는 후보 중 관련 환경변수가 있는 서비스만 로딩하며, 부분 설정은 오류로 처리합니다.
 - `load_service_configs()` 경로의 검증 오류는 `ConfigError`로 래핑됩니다.
+- `ConfigError.issues`에는 서비스명, 환경변수 키, 사유, 오류 유형, remediation을 담은 `ConfigIssue`가 제공됩니다.
 - production 계열(`DOCMESH_ENV=production` 또는 `prod`)에서는 `validate_runtime_security()`가 추가 보안 제약을 검사합니다.
 
 ## 2. 공통 환경변수
