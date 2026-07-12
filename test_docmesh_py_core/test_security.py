@@ -87,3 +87,14 @@ def test_mask_sensitive_value_masks_raw_bearer_tokens():
     raw_bearer_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyLTEyMyIsInRva2VuIjoiYWJjMTIzIn0.signature"
 
     assert mask_sensitive_value(raw_bearer_token) == "***"
+
+
+def test_mask_sensitive_value_preserves_non_sensitive_diagnostics():
+    assert mask_sensitive_value("connection refused by upstream") == "connection refused by upstream"
+
+
+def test_keycloak_config_repr_does_not_expose_password_grant_secret():
+    settings = _settings()
+    settings.keycloak.token_password = "password-grant-secret"
+
+    assert "password-grant-secret" not in repr(settings.keycloak)

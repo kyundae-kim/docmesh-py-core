@@ -1,12 +1,15 @@
 from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
+import logging
 import re
 import warnings
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from .function_logging import log_function_boundary
+
+logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ConfigIssue:
@@ -21,6 +24,12 @@ class ConfigError(ValueError):
     def __init__(self, message: str, *, issues: tuple[ConfigIssue, ...] = ()):
         super().__init__(message)
         self.issues = issues
+        self.errors = issues
+        services = {issue.service for issue in issues}
+        self.service = next(iter(services)) if len(services) == 1 else None
+        self.env_keys = tuple(dict.fromkeys(
+            issue.env_key for issue in issues if issue.env_key is not None
+        ))
 CsvList = Annotated[list[str], NoDecode]
 SettingsT = TypeVar('SettingsT', bound='DocmeshBaseSettings')
 SUPPORTED_SERVICES = frozenset({'keycloak', 'postgres', 'sqlite', 'minio', 'milvus', 'ollama', 'langfuse', 'nats'})
@@ -71,12 +80,27 @@ class CommonConfig(DocmeshBaseSettings):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='DOCMESH_')
     env: str = 'development'
     healthcheck_enabled: bool = True
+    security_mode: Literal['development', 'production'] | None = None
+    production_aliases: CsvList = Field(default_factory=lambda: ['prod', 'production'])
 
     @field_validator('healthcheck_enabled', mode='before')
     @classmethod
     @log_function_boundary()
     def parse_healthcheck_enabled(cls, value: Any) -> Any:
         return cls._parse_bool(value, 'healthcheck_enabled')
+
+    @field_validator('production_aliases', mode='before')
+    @classmethod
+    @log_function_boundary()
+    def parse_production_aliases(cls, value: Any) -> list[str]:
+        return [alias.lower() for alias in cls._parse_csv(value)]
+
+    @property
+    @log_function_boundary()
+    def is_production(self) -> bool:
+        if self.security_mode is not None:
+            return self.security_mode == 'production'
+        return self.env.lower() in self.production_aliases
 
 class KeycloakDiscoveryConfig(DocmeshBaseSettings):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
@@ -96,13 +120,13 @@ class KeycloakDiscoveryConfig(DocmeshBaseSettings):
 class KeycloakConfig(KeycloakDiscoveryConfig):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
     client_id: str
-    client_secret: str | None = None
+    client_secret: str | None = Field(default=None, repr=False)
     verify_ssl: bool = True
     audience: str | None = None
     token_grant_type: str = 'client_credentials'
     token_scope: str | None = None
     token_username: str | None = None
-    token_password: str | None = None
+    token_password: str | None = Field(default=None, repr=False)
     request_timeout_seconds: int = Field(default=10, ge=1)
     max_retries: int = Field(default=3, ge=0)
     jwks_cache_ttl_seconds: int = Field(default=300, ge=0)
@@ -110,9 +134,9 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
     provisioning_dry_run: bool = False
     admin_realm: str = 'master'
     admin_client_id: str = 'admin-cli'
-    admin_client_secret: str | None = None
+    admin_client_secret: str | None = Field(default=None, repr=False)
     admin_username: str | None = None
-    admin_password: str | None = None
+    admin_password: str | None = Field(default=None, repr=False)
     realm_enabled: bool = True
     realm_display_name: str | None = None
     client_public: bool = False
@@ -354,6 +378,44 @@ class ServiceConfigs:
     def docmesh_env(self) -> str:
         return self.common.env
 
+
+    def _require(self, service: str) -> Any:
+        config = getattr(self, service, None)
+        if config is not None:
+            return config
+        issue = ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Service configuration is not loaded: {service}',
+            error_type='service_not_loaded',
+            remediation=f'Include {service} in the requested services and provide its configuration',
+        )
+        raise ConfigError(issue.reason, issues=(issue,))
+
+    def require_keycloak(self) -> KeycloakConfig:
+        return self._require('keycloak')
+
+    def require_postgres(self) -> PostgresConfig:
+        return self._require('postgres')
+
+    def require_sqlite(self) -> SqliteConfig:
+        return self._require('sqlite')
+
+    def require_minio(self) -> MinioConfig:
+        return self._require('minio')
+
+    def require_milvus(self) -> MilvusConfig:
+        return self._require('milvus')
+
+    def require_ollama(self) -> OllamaConfig:
+        return self._require('ollama')
+
+    def require_langfuse(self) -> LangfuseConfig:
+        return self._require('langfuse')
+
+    def require_nats(self) -> NatsConfig:
+        return self._require('nats')
+
 @log_function_boundary()
 def _normalize_requested_services(services: set[str] | None) -> set[str]:
     if services is None:
@@ -441,7 +503,7 @@ def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[st
 
 @log_function_boundary()
 def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> None:
-    if common.env.lower() not in {'production', 'prod'}:
+    if not common.is_production:
         return
     if ((keycloak is not None and (not keycloak.verify_ssl)) or (minio is not None and (not minio.secure)) or (milvus is not None and (not milvus.secure))):
         raise ConfigError('SSL verification cannot be disabled in production')
@@ -449,6 +511,13 @@ def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig 
 @log_function_boundary()
 def load_service_configs(env: Mapping[str, str] | None=None, *, services: set[str] | None=None) -> ServiceConfigs:
     common = _load_settings(CommonConfig, env)
+    logger.info(
+        'runtime_security_mode',
+        extra={
+            'docmesh_env': common.env,
+            'security_mode': 'production' if common.is_production else 'development',
+        },
+    )
     selected_services = _normalize_requested_services(services)
     langfuse = None
     if 'langfuse' in selected_services:

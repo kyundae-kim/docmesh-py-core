@@ -29,20 +29,31 @@ from docmesh_py_core import (
     KeycloakTokenTemporaryError,
     LangfuseConfig,
     MinioConfig,
+    MinioRuntimeDefaults,
     MilvusConfig,
+    MilvusRuntimeDefaults,
     NatsConnectionBuilder,
     NatsConfig,
     OllamaConfig,
+    OllamaRuntimeDefaults,
     PostgresConfig,
+    ProvisioningResult,
     ServiceBundle,
+    ServiceCloseError,
+    ServiceCloseFailure,
     ServiceClientError,
+    ServiceClientProtocol,
     ServiceClientWrapper,
     ServiceClientWrapperError,
     ServiceConfigs,
+    ServiceRuntime,
     ServiceHealthStatus,
     SqliteConfig,
     TokenValidationError,
     assemble_services,
+    assemble_service_runtime,
+    async_check_all_services,
+    async_close_service_clients,
     build_service_log_event,
     check_all_services,
     close_service_clients,
@@ -190,9 +201,13 @@ assert settings.sqlite is not None
 
 - `docmesh_env -> str`: `common.env`를 그대로 반환하는 convenience property
 
+각 optional 필드에는 `require_keycloak()`, `require_postgres()`, `require_sqlite()`, `require_minio()`, `require_milvus()`, `require_ollama()`, `require_langfuse()`, `require_nats()`가 대응합니다. 로딩된 config는 non-optional 타입으로 반환하고, 로딩되지 않은 서비스는 구조화된 `ConfigError`를 발생시킵니다.
+
 ## 4. Client creation API
 
 현재 권장 경로는 서비스별 `create_*_client()` 함수입니다.
+
+모든 factory는 테스트와 특수 실행 환경을 위해 keyword-only `client_factory` hook을 제공합니다. NATS는 `connect_factory`, SQLite는 추가로 `configure_engine`을 지원합니다.
 
 ### `create_keycloak_client(config: KeycloakConfig) -> ServiceClientWrapper`
 
@@ -251,7 +266,7 @@ assert settings.sqlite is not None
 from docmesh_py_core import create_postgres_client, load_service_configs
 
 settings = load_service_configs(services={"postgres"})
-postgres = create_postgres_client(settings.postgres)
+postgres = create_postgres_client(settings.require_postgres())
 
 postgres.check()
 postgres.close()
@@ -268,6 +283,7 @@ underlying `client`의 타입을 보존합니다.
 
 - `check()` / `ping()`
 - `close()`
+- `unwrap() -> T`
 - `__getattr__()` 위임
 
 동작 규칙:
@@ -275,10 +291,15 @@ underlying `client`의 타입을 보존합니다.
 - healthcheck 호출 중 예외가 발생하면 `ServiceClientWrapperError`로 변환합니다.
 - 오류 메시지는 `mask_sensitive_value()`를 거쳐 민감정보를 숨깁니다.
 - `close_fn`이 있으면 그 함수를 우선 호출하고, 없으면 내부 client의 `close()`를 찾습니다.
+- SDK 생성자에 직접 전달할 수 없는 기본 resource/retry 값은 서비스별 typed `runtime_defaults`로 보존됩니다.
 
 ### `close_service_clients(clients: Iterable[Any]) -> None`
 
 여러 wrapper/client에 대해 `close()`를 순회 호출합니다. `None` 값은 무시합니다.
+
+### `async_close_service_clients(clients) -> None`
+
+동기·비동기 `close()` 반환을 모두 수용합니다. 한 client의 종료 실패와 관계없이 나머지 client를 계속 정리하며, 실패가 있으면 전체 `ServiceCloseFailure`를 담은 `ServiceCloseError`를 발생시킵니다.
 
 ### `assemble_services(...) -> ServiceBundle`
 
@@ -294,6 +315,21 @@ mapping 기반 설정 로딩, available 서비스 탐지, required/one-of 검증
 `ServiceBundle`은 `configs`, `clients`, `checks`, `selected_services`를 제공하며 `check()`, `close()`와 context manager를 지원합니다. startup healthcheck가 실패하면 이미 생성된 클라이언트를 닫은 뒤 예외를 다시 발생시킵니다.
 
 NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 제외되며 `create_nats_client()`로 별도 생성해야 합니다.
+
+### `assemble_service_runtime(...) -> ServiceRuntime`
+
+NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 runtime API입니다. `await assemble_service_runtime(...)`으로 생성하며 `async with`를 지원합니다.
+
+- sync/async health check를 한 API에서 실행
+- 개별 health check timeout과 전체 timeout 지원
+- 생성 또는 startup health check 실패 시 생성 완료 client rollback
+- 종료 실패와 관계없이 모든 client에 best-effort cleanup 수행
+- `factory_overrides`로 명시적인 서비스별 factory 대체 지원
+- `runtime.require(name)`으로 생성된 client 조회
+
+### `async_check_all_services(...)`
+
+동기 함수와 awaitable health check를 모두 실행합니다. `parallel`, `timeout_seconds`, `overall_timeout_seconds`를 지원하며 required 실패 시 예외의 `result`와 `failures`에서 전체 상태를 확인할 수 있습니다.
 
 ### `check_all_services(service_checks, *, required_services=None, timer=time.perf_counter, parallel=False)`
 
@@ -314,6 +350,7 @@ NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 
 - `parallel=True`면 `ThreadPoolExecutor`로 병렬 실행하지만 반환 순서는 입력 순서를 유지합니다.
 - required 서비스가 실패하면 `HealthCheckError`를 발생시킵니다.
 - `HealthCheckError.status`는 실패한 `ServiceHealthStatus` 전체를 제공합니다.
+- `HealthCheckError.result`와 `failures`는 모든 required 서비스 실패를 제공합니다.
 - 오류 문자열은 마스킹됩니다.
 
 ### `mask_sensitive_value(value: str | None) -> str | None`
@@ -324,7 +361,7 @@ NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 
 
 - URL/DSN이면 사용자정보와 민감 query parameter를 마스킹합니다.
 - raw token/secret/password 계열 문자열도 `***` 또는 `key=***` 형태로 변환합니다.
-- 민감 키워드가 없는 일반 문자열도 최종적으로 `***`가 될 수 있으므로, 이 함수는 "안전한 로그 표현" 용도로 사용해야 합니다.
+- 민감 키워드가 없는 일반 진단 문자열은 보존합니다.
 
 ### `retry_call(operation, *args, retry_on=..., max_attempts=..., base_delay_seconds=0.5, sleep=time.sleep, **kwargs)`
 
@@ -376,7 +413,8 @@ Keycloak 토큰 획득과 JWT 검증을 담당합니다.
 ### `fetch_access_token(*, scope=None, username=None, password=None) -> AccessTokenResult`
 
 - 기본 grant type은 `client_credentials`입니다.
-- `config.token_grant_type == "password"`일 때는 설정 객체 필드와 무관하게 함수 인자 `username`, `password`를 반드시 전달해야 합니다.
+- password grant는 함수 인자를 우선 사용하고, 생략된 값은 `config.token_username`, `config.token_password`에서 가져옵니다.
+- 두 입력 경로에도 username/password가 모두 갖춰지지 않으면 `KeycloakTokenConfigurationError`가 발생합니다.
 - 일시적 장애(`KeycloakTokenTemporaryError`)는 `config.max_retries + 1`번까지 재시도합니다.
 - 재시도 이벤트는 `build_service_log_event()` 형식으로 로깅됩니다.
 

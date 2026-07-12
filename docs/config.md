@@ -22,7 +22,7 @@
 - `ConfigError.issues`에는 서비스명, 환경변수 키, 사유, 오류 유형, remediation을 담은 `ConfigIssue`가 제공됩니다.
 - `validate_service_requirements()`로 필수 서비스와 `one_of` 대안 서비스 그룹을 선언적으로 검증할 수 있습니다.
 - `require_minio_bucket()`은 bucket이 필요한 제품만 `MINIO_BUCKET` 필수 검증을 선택적으로 적용할 수 있게 합니다.
-- production 계열(`DOCMESH_ENV=production` 또는 `prod`)에서는 `validate_runtime_security()`가 추가 보안 제약을 검사합니다.
+- `CommonConfig.is_production` 판정 결과가 production이면 `validate_runtime_security()`가 추가 보안 제약을 검사합니다.
 
 ## 2. 공통 환경변수
 
@@ -30,6 +30,8 @@
 | --- | --- | --- | --- | --- |
 | `DOCMESH_ENV` | `CommonConfig.env` | 아니요 | `development` | 실행 환경 식별자 |
 | `DOCMESH_HEALTHCHECK_ENABLED` | `CommonConfig.healthcheck_enabled` | 아니요 | `true` | 헬스체크 활성화 여부 |
+| `DOCMESH_SECURITY_MODE` | `CommonConfig.security_mode` | 아니요 | 없음 | `development` 또는 `production`; 설정되면 환경 이름보다 우선 |
+| `DOCMESH_PRODUCTION_ALIASES` | `CommonConfig.production_aliases` | 아니요 | `prod,production` | 운영으로 판정할 환경 이름 목록 |
 | `DOCMESH_LOG_LEVEL` | `configure_logging()` | 아니요 | `INFO` | 루트 로거 기본 로그 레벨 |
 
 권장값 예시:
@@ -41,7 +43,8 @@
 주의:
 
 - `DOCMESH_ENV`는 자유 문자열입니다. 코드가 enum 검증을 하지는 않습니다.
-- production 보안 제약은 `production` 또는 `prod`일 때만 활성화됩니다.
+- `DOCMESH_SECURITY_MODE`가 있으면 명시적 판정을 사용하고, 없으면 `DOCMESH_PRODUCTION_ALIASES`와 비교합니다.
+- 설정 로딩 시 `runtime_security_mode` 로그에 환경 이름과 최종 보안 모드를 기록합니다.
 - `DOCMESH_LOG_LEVEL`은 `CommonConfig` 필드가 아니라 `configure_logging()`가 읽는 별도 환경변수입니다.
 
 ### 로깅 규칙
@@ -88,8 +91,8 @@
 
 중요:
 
-- 현재 `fetch_access_token()` 구현은 password grant에서 **설정 객체 필드가 아니라 함수 인자 `username`, `password`** 를 요구합니다.
-- 즉, `KEYCLOAK_TOKEN_USERNAME`, `KEYCLOAK_TOKEN_PASSWORD`를 환경변수로 넣어도 자동 사용되지 않습니다.
+- `fetch_access_token()` 함수 인자가 우선하며, 생략된 username/password는 `KEYCLOAK_TOKEN_USERNAME`, `KEYCLOAK_TOKEN_PASSWORD`에서 가져옵니다.
+- 두 입력 경로에도 자격증명이 모두 갖춰지지 않으면 구체적인 configuration error가 발생합니다.
 - `KEYCLOAK_TOKEN_GRANT_TYPE=password` 자체는 설정 로딩 시 허용되며, 이 단계에서 username/password를 강제하지 않습니다.
 
 #### 프로비저닝
@@ -174,7 +177,7 @@
 
 주의:
 
-- 현재 팩토리 구현은 `request_timeout_seconds`, `max_retries`, `bucket`을 MinIO 생성자에 직접 전달하지 않습니다.
+- SDK 생성자에 직접 전달할 수 없는 `request_timeout_seconds`, `max_retries`, `bucket`은 `MinioRuntimeDefaults`로 보존됩니다.
 - 기본 헬스체크는 `list_buckets()`입니다.
 - 운영 환경에서는 `MINIO_SECURE=false`를 허용하지 않습니다.
 
@@ -193,7 +196,7 @@
 
 주의:
 
-- 현재 팩토리 구현은 `connect_timeout_seconds`, `collection`, `max_retries`, `secure`를 Milvus 생성자에 직접 전달하지 않습니다.
+- SDK 생성자에 직접 전달할 수 없는 `connect_timeout_seconds`, `collection`, `max_retries`, `secure`는 `MilvusRuntimeDefaults`로 보존됩니다.
 - 기본 헬스체크는 `list_collections()`입니다.
 - 운영 환경에서는 `MILVUS_SECURE=false`를 허용하지 않습니다.
 
@@ -209,7 +212,7 @@
 
 주의:
 
-- 현재 팩토리 구현은 `max_retries`, 모델명 필드를 직접 사용하지 않습니다.
+- SDK 생성자에 직접 전달할 수 없는 `max_retries`, 모델명 필드는 `OllamaRuntimeDefaults`로 보존됩니다.
 - 기본 헬스체크는 `ps()`입니다.
 
 ### 3.7 Langfuse
@@ -272,7 +275,7 @@
 
 - `KEYCLOAK_CLIENT_PUBLIC=true`면 `KEYCLOAK_CLIENT_SECRET` 없이 로딩 가능
 - `KEYCLOAK_TOKEN_GRANT_TYPE=password`여도 설정 로딩 시 username/password는 필요 없음
-- 단, 실제 `fetch_access_token(username=..., password=...)` 호출 시 함수 인자가 필요
+- 실제 호출에서는 함수 인자가 우선하고, 생략된 값은 config credential을 사용
 
 #### PostgreSQL 저장소
 
@@ -356,15 +359,15 @@
 - confidential client면 secret 제공
 - public client면 `KEYCLOAK_CLIENT_PUBLIC=true` 명시
 
-### `Password grant requires username and password function arguments`
+### `Password grant requires username and password credentials`
 
 원인:
 
-- password grant 호출에서 함수 인자를 넘기지 않았습니다.
+- 함수 인자와 config 양쪽 모두에 완전한 username/password가 없습니다.
 
 해결:
 
-- `auth.fetch_access_token(username="...", password="...")` 형태로 호출하세요.
+- 함수 인자를 전달하거나 `KEYCLOAK_TOKEN_USERNAME`, `KEYCLOAK_TOKEN_PASSWORD`를 모두 설정하세요.
 
 ### `KEYCLOAK provisioning requires a single admin auth mode`
 

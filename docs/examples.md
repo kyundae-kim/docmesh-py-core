@@ -12,7 +12,7 @@
 from docmesh_py_core import create_postgres_client, load_service_configs
 
 settings = load_service_configs(services={"postgres"})
-postgres = create_postgres_client(settings.postgres)
+postgres = create_postgres_client(settings.require_postgres())
 
 postgres.check()
 postgres.close()
@@ -55,8 +55,8 @@ print(token.access_token)
 
 포인트:
 
-- 현재 구현은 `KEYCLOAK_TOKEN_USERNAME`, `KEYCLOAK_TOKEN_PASSWORD` 환경변수를 자동 사용하지 않습니다.
-- password grant에서는 함수 인자 `username`, `password`를 넘겨야 합니다.
+- 함수 인자 `username`, `password`가 환경변수보다 우선합니다.
+- 함수 인자를 생략하면 `KEYCLOAK_TOKEN_USERNAME`, `KEYCLOAK_TOKEN_PASSWORD`를 fallback으로 사용합니다.
 
 ## 2. FastAPI startup / shutdown 예시
 
@@ -76,8 +76,8 @@ from docmesh_py_core import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = load_service_configs(services={"postgres", "minio"})
-    postgres = create_postgres_client(settings.postgres)
-    minio = create_minio_client(settings.minio)
+    postgres = create_postgres_client(settings.require_postgres())
+    minio = create_minio_client(settings.require_minio())
 
     app.state.settings = settings
     app.state.postgres = postgres
@@ -101,6 +101,37 @@ app = FastAPI(lifespan=lifespan)
 - 필요한 서비스만 `create_*_client()`로 조립
 - 종료 시 `close_service_clients()` 호출
 
+NATS를 포함하거나 event loop 안에서 health/close를 수행할 때는 async runtime을 사용합니다.
+
+```python
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from docmesh_py_core import assemble_service_runtime
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    runtime = await assemble_service_runtime(
+        {
+            "SQLITE_PATH": ":memory:",
+            "NATS_SERVERS": "nats://localhost:4222",
+        },
+        services={"sqlite", "nats"},
+        required={"sqlite", "nats"},
+        check_on_startup=True,
+        parallel_healthchecks=True,
+        healthcheck_timeout_seconds=5,
+    )
+    async with runtime:
+        app.state.services = runtime
+        yield
+
+
+app = FastAPI(lifespan=lifespan)
+```
+
 ## 3. 필요한 서비스만 선택 로딩하는 예시
 
 ```python
@@ -110,10 +141,10 @@ settings = load_service_configs(
     services={"sqlite", "langfuse"},
 )
 
-sqlite = create_sqlite_client(settings.sqlite)
+sqlite = create_sqlite_client(settings.require_sqlite())
 sqlite.check()
 
-langfuse = create_langfuse_client(settings.langfuse)
+langfuse = create_langfuse_client(settings.require_langfuse())
 if langfuse is not None:
     langfuse.check()
 
@@ -200,7 +231,7 @@ NATS_SERVERS=nats://localhost:4222
 from docmesh_py_core import create_sqlite_client, load_service_configs
 
 settings = load_service_configs(services={"sqlite"})
-sqlite = create_sqlite_client(settings.sqlite)
+sqlite = create_sqlite_client(settings.require_sqlite())
 
 sqlite.check()
 
@@ -219,7 +250,7 @@ import asyncio
 from docmesh_py_core import create_nats_client, load_service_configs
 
 settings = load_service_configs(services={"nats"})
-builder = create_nats_client(settings.nats)
+builder = create_nats_client(settings.require_nats())
 
 asyncio.run(builder.check())
 ```

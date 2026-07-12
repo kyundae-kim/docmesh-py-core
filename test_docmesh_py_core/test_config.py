@@ -78,6 +78,34 @@ def test_common_config_defaults():
     assert config.healthcheck_enabled is True
 
 
+def test_common_config_supports_explicit_security_mode_and_production_aliases():
+    aliases = _runtime_load_service_configs(
+        {"DOCMESH_ENV": "production-eu", "DOCMESH_PRODUCTION_ALIASES": "prod,production,production-eu"},
+        services=set(),
+    )
+    development = _runtime_load_service_configs(
+        {"DOCMESH_ENV": "production", "DOCMESH_SECURITY_MODE": "development"}, services=set(),
+    )
+    production = _runtime_load_service_configs(
+        {"DOCMESH_ENV": "custom", "DOCMESH_SECURITY_MODE": "production"}, services=set(),
+    )
+
+    assert aliases.common.is_production is True
+    assert development.common.is_production is False
+    assert production.common.is_production is True
+
+
+def test_load_service_configs_logs_resolved_security_mode(caplog: pytest.LogCaptureFixture):
+    with caplog.at_level("INFO", logger="docmesh_py_core.config"):
+        _runtime_load_service_configs(
+            {"DOCMESH_ENV": "production-eu", "DOCMESH_SECURITY_MODE": "production"},
+            services=set(),
+        )
+    record = next(record for record in caplog.records if record.getMessage() == "runtime_security_mode")
+    assert record.docmesh_env == "production-eu"
+    assert record.security_mode == "production"
+
+
 def test_load_service_configs_reads_only_the_supplied_mapping(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("SQLITE_PATH", "/ambient/should-not-be-used.db")
 
@@ -130,6 +158,9 @@ def test_load_available_service_configs_rejects_partial_service_configuration():
         "POSTGRES_USER",
         "POSTGRES_PASSWORD",
     }
+    assert exc_info.value.service == "postgres"
+    assert set(exc_info.value.env_keys) >= {"POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"}
+    assert exc_info.value.errors == exc_info.value.issues
 
 
 def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypatch: pytest.MonkeyPatch):
@@ -220,6 +251,24 @@ def test_require_minio_bucket_raises_structured_config_error_when_missing():
 
     assert exc_info.value.issues[0].service == "minio"
     assert exc_info.value.issues[0].env_key == "MINIO_BUCKET"
+
+
+def test_service_configs_require_accessors_return_non_optional_configs():
+    settings = _runtime_load_service_configs(
+        {"SQLITE_PATH": ":memory:", "NATS_SERVERS": "nats://n1:4222"},
+        services={"sqlite", "nats"},
+    )
+    assert settings.require_sqlite() is settings.sqlite
+    assert settings.require_nats() is settings.nats
+    assert inspect.signature(ServiceConfigs.require_sqlite).return_annotation == "SqliteConfig"
+
+
+def test_service_configs_require_accessor_raises_structured_error_when_not_loaded():
+    settings = _runtime_load_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
+    with pytest.raises(ConfigError) as exc_info:
+        settings.require_postgres()
+    assert exc_info.value.issues[0].service == "postgres"
+    assert exc_info.value.issues[0].error_type == "service_not_loaded"
 
 
 def test_postgres_config_raises_when_required_env_is_missing():

@@ -175,10 +175,12 @@ class KeycloakAuthService:
         if effective_scope:
             payload['scope'] = effective_scope
         if config.token_grant_type == 'password':
-            if not (username and password):
-                raise KeycloakTokenConfigurationError('Password grant requires username and password function arguments')
-            payload['username'] = username
-            payload['password'] = password
+            effective_username = username or config.token_username
+            effective_password = password or config.token_password
+            if not (effective_username and effective_password):
+                raise KeycloakTokenConfigurationError('Password grant requires username and password credentials')
+            payload['username'] = effective_username
+            payload['password'] = effective_password
         max_attempts = config.max_retries + 1
         attempt_index = 0
 
