@@ -20,6 +20,8 @@
 - `load_available_service_configs(env, services={...})`는 후보 중 관련 환경변수가 있는 서비스만 로딩하며, 부분 설정은 오류로 처리합니다.
 - `load_service_configs()` 경로의 검증 오류는 `ConfigError`로 래핑됩니다.
 - `ConfigError.issues`에는 서비스명, 환경변수 키, 사유, 오류 유형, remediation을 담은 `ConfigIssue`가 제공됩니다.
+- `validate_service_requirements()`로 필수 서비스와 `one_of` 대안 서비스 그룹을 선언적으로 검증할 수 있습니다.
+- `require_minio_bucket()`은 bucket이 필요한 제품만 `MINIO_BUCKET` 필수 검증을 선택적으로 적용할 수 있게 합니다.
 - production 계열(`DOCMESH_ENV=production` 또는 `prod`)에서는 `validate_runtime_security()`가 추가 보안 제약을 검사합니다.
 
 ## 2. 공통 환경변수

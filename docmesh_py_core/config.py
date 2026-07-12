@@ -480,3 +480,56 @@ def load_available_service_configs(env: Mapping[str, str], *, services: set[str]
     return load_service_configs(env, services=available_services)
 
 
+@log_function_boundary()
+def validate_service_requirements(
+    configs: ServiceConfigs,
+    *,
+    required: set[str] | None = None,
+    one_of: tuple[set[str], ...] = (),
+) -> frozenset[str]:
+    required_services = _normalize_requested_services(required or set())
+    alternative_groups = tuple(_normalize_requested_services(group) for group in one_of)
+    configured = frozenset(
+        service for service in SUPPORTED_SERVICES
+        if getattr(configs, service) is not None
+    )
+    issues: list[ConfigIssue] = []
+    for service in sorted(required_services.difference(configured)):
+        issues.append(ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Required service is not configured: {service}',
+            error_type='missing_required_service',
+            remediation=f'Configure the {service} service',
+        ))
+    for group in alternative_groups:
+        if not group:
+            raise ConfigError('Service alternative group cannot be empty')
+        if configured.isdisjoint(group):
+            names = ', '.join(sorted(group))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'At least one service must be configured: {names}',
+                error_type='missing_service_alternative',
+                remediation=f'Configure one of: {names}',
+            ))
+    if issues:
+        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=tuple(issues))
+    return configured
+
+
+@log_function_boundary()
+def require_minio_bucket(config: MinioConfig | None) -> str:
+    if config is not None and config.bucket is not None:
+        return config.bucket
+    issue = ConfigIssue(
+        service='minio',
+        env_key='MINIO_BUCKET',
+        reason='Missing required environment variable: MINIO_BUCKET',
+        error_type='missing',
+        remediation='Set MINIO_BUCKET to the required bucket name',
+    )
+    raise ConfigError(issue.reason, issues=(issue,))
+
+

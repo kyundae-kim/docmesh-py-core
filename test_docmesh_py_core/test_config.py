@@ -26,6 +26,8 @@ from docmesh_py_core.config import (
     SqliteConfig,
     load_available_service_configs,
     load_service_configs as _runtime_load_service_configs,
+    require_minio_bucket,
+    validate_service_requirements,
     validate_runtime_security,
 )
 from docmesh_py_core.security import mask_sensitive_value
@@ -145,6 +147,79 @@ def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypa
 
     assert settings.langfuse is not None
     assert settings.langfuse.environment == "mapping"
+
+
+def test_validate_service_requirements_accepts_required_and_one_of_services():
+    settings = load_available_service_configs(
+        {
+            "SQLITE_PATH": ":memory:",
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access",
+            "MINIO_SECRET_KEY": "secret",
+        },
+        services={"postgres", "sqlite", "minio"},
+    )
+
+    selected = validate_service_requirements(
+        settings,
+        required={"minio"},
+        one_of=({"postgres", "sqlite"},),
+    )
+
+    assert selected == frozenset({"sqlite", "minio"})
+
+
+def test_validate_service_requirements_reports_missing_alternative_group():
+    settings = load_available_service_configs(
+        {
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access",
+            "MINIO_SECRET_KEY": "secret",
+        },
+        services={"postgres", "sqlite", "minio"},
+    )
+
+    with pytest.raises(ConfigError) as exc_info:
+        validate_service_requirements(
+            settings,
+            required={"minio"},
+            one_of=({"postgres", "sqlite"},),
+        )
+
+    assert exc_info.value.issues[0].error_type == "missing_service_alternative"
+    assert "postgres" in exc_info.value.issues[0].reason
+    assert "sqlite" in exc_info.value.issues[0].reason
+
+
+def test_require_minio_bucket_returns_configured_bucket():
+    settings = _runtime_load_service_configs(
+        {
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access",
+            "MINIO_SECRET_KEY": "secret",
+            "MINIO_BUCKET": "documents",
+        },
+        services={"minio"},
+    )
+
+    assert require_minio_bucket(settings.minio) == "documents"
+
+
+def test_require_minio_bucket_raises_structured_config_error_when_missing():
+    settings = _runtime_load_service_configs(
+        {
+            "MINIO_ENDPOINT": "minio.example.com:9000",
+            "MINIO_ACCESS_KEY": "access",
+            "MINIO_SECRET_KEY": "secret",
+        },
+        services={"minio"},
+    )
+
+    with pytest.raises(ConfigError) as exc_info:
+        require_minio_bucket(settings.minio)
+
+    assert exc_info.value.issues[0].service == "minio"
+    assert exc_info.value.issues[0].env_key == "MINIO_BUCKET"
 
 
 def test_postgres_config_raises_when_required_env_is_missing():

@@ -18,6 +18,7 @@ from docmesh_py_core import (
     ConfigError,
     ConfigIssue,
     HealthCheckError,
+    HealthCheckResult,
     KeycloakAuthService,
     KeycloakConfig,
     KeycloakDiscoveryConfig,
@@ -37,6 +38,7 @@ from docmesh_py_core import (
     ServiceClientWrapper,
     ServiceClientWrapperError,
     ServiceConfigs,
+    ServiceHealthStatus,
     SqliteConfig,
     TokenValidationError,
     build_service_log_event,
@@ -53,18 +55,17 @@ from docmesh_py_core import (
     create_sqlite_client,
     load_available_service_configs,
     load_service_configs,
+    require_minio_bucket,
     mask_sensitive_value,
     retry_call,
+    validate_service_requirements,
     validate_runtime_security,
 )
 ```
 
 > 위 목록은 `docmesh_py_core/__init__.py`의 `__all__` 기준입니다.
 
-루트에서 재-export되지 않는 타입도 있습니다.
-
-- `HealthCheckResult`, `ServiceHealthStatus`는 `docmesh_py_core.health` 모듈에 존재하지만 패키지 루트 `__all__`에는 없습니다.
-- `ProvisioningResult`는 `docmesh_py_core.keycloak` 모듈에 존재하지만 패키지 루트 `__all__`에는 없습니다.
+`ProvisioningResult`는 `docmesh_py_core.keycloak` 모듈에 존재하지만 패키지 루트 `__all__`에는 없습니다.
 
 ## 2. 권장 사용 흐름
 
@@ -161,7 +162,13 @@ assert settings.postgres is None
 assert settings.sqlite is not None
 ```
 
-### 3.4 `ServiceConfigs`
+### 3.4 서비스 조합 및 MinIO bucket 검증
+
+- `validate_service_requirements(configs, required=..., one_of=...)`는 필수 서비스와 대안 서비스 그룹을 검증하고 현재 구성된 서비스 이름을 반환합니다.
+- `require_minio_bucket(config)`은 제품이 bucket을 필수로 사용할 때 opt-in으로 검증하고 bucket 이름을 반환합니다.
+- 두 helper의 실패는 구조화된 `ConfigError.issues`로 제공됩니다.
+
+### 3.5 `ServiceConfigs`
 
 서비스 설정 묶음 dataclass입니다.
 
@@ -279,13 +286,15 @@ underlying `client`의 타입을 보존합니다.
 
 각 항목:
 
-- `ServiceHealthStatus(service, ok, latency_ms, error=None)`
+- `ServiceHealthStatus(service, ok, latency_ms, required=False, error=None, error_type=None)`
+- `HealthCheckResult.to_dict()`와 `ServiceHealthStatus.to_dict()`는 JSON-friendly dict를 반환합니다.
 
 규칙:
 
 - `parallel=False`면 입력 순서대로 순차 실행합니다.
 - `parallel=True`면 `ThreadPoolExecutor`로 병렬 실행하지만 반환 순서는 입력 순서를 유지합니다.
 - required 서비스가 실패하면 `HealthCheckError`를 발생시킵니다.
+- `HealthCheckError.status`는 실패한 `ServiceHealthStatus` 전체를 제공합니다.
 - 오류 문자열은 마스킹됩니다.
 
 ### `mask_sensitive_value(value: str | None) -> str | None`

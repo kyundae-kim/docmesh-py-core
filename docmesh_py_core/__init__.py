@@ -14,6 +14,8 @@ from .config import (
     SqliteConfig,
     load_available_service_configs,
     load_service_configs,
+    require_minio_bucket,
+    validate_service_requirements,
     validate_runtime_security,
 )
 from .factories import (
@@ -32,7 +34,7 @@ from .factories import (
     create_sqlite_client,
 )
 from .function_logging import configure_logging
-from .health import HealthCheckError, check_all_services
+from .health import HealthCheckError, HealthCheckResult, ServiceHealthStatus, check_all_services
 from .keycloak import (
     AccessTokenResult,
     AuthenticatedUser,
@@ -58,6 +60,7 @@ __all__ = [
     "KeycloakConfig",
     "configure_logging",
     "HealthCheckError",
+    "HealthCheckResult",
     "KeycloakAuthService",
     "KeycloakProvisioner",
     "KeycloakTokenAuthenticationError",
@@ -75,6 +78,7 @@ __all__ = [
     "ServiceClientWrapper",
     "ServiceClientWrapperError",
     "ServiceConfigs",
+    "ServiceHealthStatus",
     "SqliteConfig",
     "TokenValidationError",
     "build_service_log_event",
@@ -90,7 +94,9 @@ __all__ = [
     "create_sqlite_client",
     "load_available_service_configs",
     "load_service_configs",
+    "require_minio_bucket",
     "mask_sensitive_value",
     "retry_call",
     "validate_runtime_security",
+    "validate_service_requirements",
 ]

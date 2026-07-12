@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from docmesh_py_core.health import HealthCheckError, check_all_services
+from docmesh_py_core.health import HealthCheckError, HealthCheckResult, ServiceHealthStatus, check_all_services
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.health]
@@ -38,6 +38,35 @@ def test_check_all_services_returns_aggregated_status_without_leaking_secrets():
     assert "***" in result.services[1].error
 
 
+def test_health_result_exposes_json_friendly_structured_fields():
+    result = check_all_services(
+        {"minio": Mock(side_effect=TimeoutError("timed out"))},
+        required_services=set(),
+        timer=_Timer([0.0, 0.025]),
+    )
+
+    assert result.to_dict() == {
+        "ok": False,
+        "services": [
+            {
+                "service": "minio",
+                "ok": False,
+                "latency_ms": 25,
+                "required": False,
+                "error": "***",
+                "error_type": "timeout_error",
+            }
+        ],
+    }
+
+
+def test_health_result_types_are_public_package_exports():
+    import docmesh_py_core as package_root
+
+    assert package_root.HealthCheckResult is HealthCheckResult
+    assert package_root.ServiceHealthStatus is ServiceHealthStatus
+
+
 def test_check_all_services_raises_for_required_service_failure():
     service_checks = {
         "postgres": Mock(side_effect=RuntimeError("password=hunter2")),
@@ -47,6 +76,9 @@ def test_check_all_services_raises_for_required_service_failure():
         check_all_services(service_checks, required_services={"postgres"}, timer=_Timer([0.0, 0.1]))
     except HealthCheckError as exc:
         assert exc.service == "postgres"
+        assert exc.status.service == "postgres"
+        assert exc.status.required is True
+        assert exc.status.error_type == "runtime_error"
         assert "hunter2" not in str(exc)
         assert "***" in str(exc)
     else:
