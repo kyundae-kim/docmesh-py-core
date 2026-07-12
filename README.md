@@ -108,7 +108,7 @@ print(token.token_type, token.expires_in)
 from docmesh_py_core import close_service_clients, create_postgres_client, load_service_configs
 
 settings = load_service_configs(services={"postgres"})
-postgres = create_postgres_client(settings.postgres)
+postgres = create_postgres_client(settings.require_postgres())
 
 postgres.check()
 
@@ -124,7 +124,7 @@ close_service_clients([postgres])
 from docmesh_py_core import create_sqlite_client, load_service_configs
 
 settings = load_service_configs(services={"sqlite"})
-sqlite = create_sqlite_client(settings.sqlite)
+sqlite = create_sqlite_client(settings.require_sqlite())
 
 sqlite.check()
 
@@ -159,10 +159,10 @@ settings = load_service_configs(
     services={"sqlite", "nats"},
 )
 
-sqlite = create_sqlite_client(settings.sqlite)
+sqlite = create_sqlite_client(settings.require_sqlite())
 sqlite.check()
 
-builder = create_nats_client(settings.nats)
+builder = create_nats_client(settings.require_nats())
 
 assert settings.keycloak is None
 assert settings.minio is None
@@ -196,7 +196,7 @@ print(user.sub, user.preferred_username)
 - 설정: `CommonConfig`, `KeycloakConfig`, `PostgresConfig`, `SqliteConfig`, `ServiceConfigs`
 - 설정 진입점: `CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig`, `load_service_configs`
 - 생성 함수: `create_keycloak_client`, `create_postgres_client`, `create_sqlite_client`, `create_nats_client`
-- 런타임: `KeycloakAuthService`, `KeycloakProvisioner`, `check_all_services`, `close_service_clients`
+- 런타임: `KeycloakAuthService`, `KeycloakProvisioner`, `assemble_services`, `assemble_service_runtime`, `check_all_services`, `async_check_all_services`, `close_service_clients`, `async_close_service_clients`
 - 에러: `ConfigError`, `ServiceClientError`, `ServiceClientWrapperError`
 
 자세한 목록은 [docs/api.md](./docs/api.md)를 참고하세요.

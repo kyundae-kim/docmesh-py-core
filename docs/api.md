@@ -78,7 +78,46 @@ from docmesh_py_core import (
 
 > 위 목록은 `docmesh_py_core/__init__.py`의 `__all__` 기준입니다.
 
-`ProvisioningResult`는 `docmesh_py_core.keycloak` 모듈에 존재하지만 패키지 루트 `__all__`에는 없습니다.
+### 공개 결과 및 오류 데이터 구조
+
+#### `AccessTokenResult`
+
+- `access_token`: `str`; 토큰 원문이므로 로그에 기록하지 않습니다.
+- `token_type`: `str`
+- `expires_in`: `int`
+- `refresh_token`: `str | None`; 토큰 원문이므로 로그에 기록하지 않습니다.
+- `scope`: `str | None`
+
+#### `AuthenticatedUser`
+
+- 사용자 식별 필드: `sub`, `preferred_username`, `email`, `given_name`, `family_name`, `name`
+- 권한 필드: `realm_roles: list[str]`, `client_roles: dict[str, list[str]]`
+- 검증된 전체 JWT payload: `claims: dict[str, Any]`
+
+#### `ProvisioningResult`
+
+- `created`, `updated`, `unchanged`, `planned`: 리소스 식별자 목록
+- `failed`: `(리소스 식별자, 마스킹된 오류)` tuple 목록
+- `dry_run`: dry-run 실행 여부
+
+#### `ConfigIssue`
+
+- `service`, `env_key`, `reason`, `error_type`, `remediation`
+- `ConfigError.issues`와 호환 별칭인 `ConfigError.errors`에서 확인할 수 있습니다.
+
+#### `ServiceCloseFailure`
+
+- `client`: 종료에 실패한 클라이언트 또는 wrapper
+- `error`: 원래 종료 예외
+- 여러 실패는 `ServiceCloseError.failures`에 tuple로 보존됩니다.
+
+#### Runtime defaults
+
+`ServiceClientWrapper.runtime_defaults`에는 SDK 생성자에 직접 전달되지 않은 typed 기본값이 저장될 수 있습니다.
+
+- `MinioRuntimeDefaults`: `bucket`, `request_timeout_seconds`, `max_retries`
+- `MilvusRuntimeDefaults`: `collection`, `connect_timeout_seconds`, `max_retries`, `secure`
+- `OllamaRuntimeDefaults`: `generation_model`, `embedding_model`, `max_retries`
 
 ## 2. 권장 사용 흐름
 
@@ -94,15 +133,11 @@ from docmesh_py_core import (
 
 - `nats`만 예외적으로 `NatsConnectionBuilder`를 반환하며, 실제 네트워크 연결은 `await connect()` / `await ping()` / `await check()`에서 일어납니다.
 - `langfuse`는 `LANGFUSE_ENABLED=false`면 `create_langfuse_client()`가 `None`을 반환할 수 있습니다.
-- `CommonConfig.env`는 자유 문자열이며 enum 검증을 하지 않습니다. 런타임 보안 제약은 `production` 또는 `prod`일 때만 적용됩니다.
+- `CommonConfig.env`는 자유 문자열이며 enum 검증을 하지 않습니다. 운영 판정은 `DOCMESH_SECURITY_MODE`가 있으면 그 값을 우선하고, 없으면 `DOCMESH_PRODUCTION_ALIASES`(기본값 `prod,production`)와 환경 이름을 비교합니다.
 
 ## 3. Service config API
 
 ### 권장 public config entrypoint
-
-> 아래 내용은 현재 서비스 config API의 핵심 진입점을 설명합니다.
-
-### 3.1 권장 public config entrypoint
 
 서비스별 설정만 필요하면 aggregate `ServiceConfigs`보다 서비스별 config class 직접 생성을 우선 사용하는 것을 권장합니다.
 
@@ -209,12 +244,22 @@ assert settings.sqlite is not None
 
 모든 factory는 테스트와 특수 실행 환경을 위해 keyword-only `client_factory` hook을 제공합니다. NATS는 `connect_factory`, SQLite는 추가로 `configure_engine`을 지원합니다.
 
-### `create_keycloak_client(config: KeycloakConfig) -> ServiceClientWrapper`
+### Factory 확장 hook
+
+- `client_factory`: 기본 SDK 생성자를 대체합니다. 기본 생성자와 같은 인자를 받고 호환 client를 반환해야 합니다.
+- `connect_factory`: NATS 연결 함수를 대체합니다. `NatsConnectionBuilder.connect_kwargs`를 받아 client 또는 awaitable client를 반환해야 합니다.
+- `configure_engine`: `(engine, SqliteConfig)`를 받아 SQLite pragma/listener 구성을 대체합니다.
+- `engine_options`: PostgreSQL/SQLite의 SQLAlchemy 옵션을 확장합니다. `connect_args`는 기본값과 중첩 병합됩니다.
+- `factory_overrides`: `assemble_service_runtime()`에서 서비스 이름별 `(config) -> client` factory를 대체합니다.
+
+이 hook들은 mock 기반 단위 테스트나 명시적인 실행 환경 대체에 적합합니다. 반환 객체는 해당 서비스의 healthcheck와 lifecycle 계약을 충족해야 합니다.
+
+### `create_keycloak_client(config: KeycloakConfig, *, client_factory=None) -> ServiceClientWrapper`
 
 - 내부적으로 `KeycloakAuthService(config)`를 생성합니다.
 - `check()` / `ping()`는 `fetch_access_token()`을 호출합니다.
 
-### `create_postgres_client(config: PostgresConfig, *, engine_options=None) -> ServiceClientWrapper[Engine]`
+### `create_postgres_client(config: PostgresConfig, *, engine_options=None, client_factory=None) -> ServiceClientWrapper[Engine]`
 
 - SQLAlchemy engine을 생성합니다.
 - `config.dsn`이 있으면 그 값을 사용하고, 없으면 host/db/user/password 조합으로 URL을 만듭니다.
@@ -222,7 +267,7 @@ assert settings.sqlite is not None
 - `close()`는 내부 `dispose()`를 호출합니다.
 - `engine_options`는 SQLAlchemy `create_engine()` 옵션을 확장하며, 중첩된 `connect_args`는 기본 연결 옵션과 병합됩니다.
 
-### `create_sqlite_client(config: SqliteConfig, *, engine_options=None) -> ServiceClientWrapper[Engine]`
+### `create_sqlite_client(config: SqliteConfig, *, engine_options=None, client_factory=None, configure_engine=None) -> ServiceClientWrapper[Engine]`
 
 - SQLAlchemy engine을 생성합니다.
 - `config.path == ":memory:"`를 지원합니다.
@@ -231,30 +276,30 @@ assert settings.sqlite is not None
 - `close()`는 내부 `dispose()`를 호출합니다.
 - `engine_options`와 `connect_args`를 추가하거나 기본값 위에 덮어쓸 수 있습니다.
 
-### `create_minio_client(config: MinioConfig) -> ServiceClientWrapper`
+### `create_minio_client(config: MinioConfig, *, client_factory=None) -> ServiceClientWrapper`
 
 - `Minio(...)` 클라이언트를 즉시 생성합니다.
 - `secure` 값은 `cert_check`에도 그대로 반영됩니다.
 - `check()` / `ping()`는 `list_buckets()`를 호출합니다.
 
-### `create_milvus_client(config: MilvusConfig) -> ServiceClientWrapper`
+### `create_milvus_client(config: MilvusConfig, *, client_factory=None) -> ServiceClientWrapper`
 
 - `MilvusClient(...)`를 생성합니다.
 - `check()` / `ping()`는 `list_collections()`를 호출합니다.
 
-### `create_ollama_client(config: OllamaConfig) -> ServiceClientWrapper`
+### `create_ollama_client(config: OllamaConfig, *, client_factory=None) -> ServiceClientWrapper`
 
 - `ollama.Client(...)`를 생성합니다.
 - `check()` / `ping()`는 `ps()`를 호출합니다.
 
-### `create_langfuse_client(config: LangfuseConfig) -> ServiceClientWrapper | None`
+### `create_langfuse_client(config: LangfuseConfig, *, client_factory=None) -> ServiceClientWrapper | None`
 
 - `config.enabled`가 `False`면 `None`을 반환합니다.
 - 활성화 시 `Langfuse(...)`를 생성합니다.
 - `check()` / `ping()`는 `auth_check()`를 호출합니다.
 - `close()`는 `flush()`를 호출합니다.
 
-### `create_nats_client(config: NatsConfig) -> NatsConnectionBuilder`
+### `create_nats_client(config: NatsConfig, *, connect_factory=None) -> NatsConnectionBuilder`
 
 - 즉시 연결하지 않습니다.
 - 실제 네트워크 연결은 `await builder.connect()` / `await builder.ping()` / `await builder.check()`에서 일어납니다.
@@ -331,6 +376,19 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 
 동기 함수와 awaitable health check를 모두 실행합니다. `parallel`, `timeout_seconds`, `overall_timeout_seconds`를 지원하며 required 실패 시 예외의 `result`와 `failures`에서 전체 상태를 확인할 수 있습니다.
 
+### 주요 예외 및 cleanup 계약
+
+| API | 주요 실패 | cleanup 계약 |
+| --- | --- | --- |
+| `load_service_configs()` | `ConfigError` | 클라이언트를 생성하지 않음 |
+| `ServiceClientWrapper.check()` | `ServiceClientWrapperError` | 자동 종료하지 않음 |
+| `check_all_services()` / `async_check_all_services()` | required 실패 시 `HealthCheckError` | 호출자가 lifecycle을 관리 |
+| `assemble_services()` | 설정/생성/startup healthcheck 예외 | startup healthcheck 실패 시 생성한 client를 닫고 원래 예외를 다시 발생 |
+| `assemble_service_runtime()` | 설정/생성/startup healthcheck 예외 | 이미 생성한 client를 best-effort로 닫고 원래 예외를 다시 발생 |
+| `async_close_service_clients()` | 종료 실패 시 `ServiceCloseError` | 나머지 client 종료를 계속 시도하고 전체 실패를 보존 |
+
+동기 `close_service_clients()`는 첫 종료 예외를 그대로 전파하므로 이후 항목까지 정리해야 한다면 `async_close_service_clients()`를 사용합니다.
+
 ### `check_all_services(service_checks, *, required_services=None, timer=time.perf_counter, parallel=False)`
 
 서비스 헬스체크 함수를 모아 실행합니다.
@@ -349,8 +407,9 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 - `parallel=False`면 입력 순서대로 순차 실행합니다.
 - `parallel=True`면 `ThreadPoolExecutor`로 병렬 실행하지만 반환 순서는 입력 순서를 유지합니다.
 - required 서비스가 실패하면 `HealthCheckError`를 발생시킵니다.
-- `HealthCheckError.status`는 실패한 `ServiceHealthStatus` 전체를 제공합니다.
-- `HealthCheckError.result`와 `failures`는 모든 required 서비스 실패를 제공합니다.
+- `HealthCheckError.status`는 첫 번째 required 서비스 실패 상태를 제공합니다.
+- `HealthCheckError.failures`는 실패한 required 서비스 전체를 제공합니다.
+- `HealthCheckError.result`는 optional 서비스를 포함한 전체 healthcheck 결과를 제공합니다.
 - 오류 문자열은 마스킹됩니다.
 
 ### `mask_sensitive_value(value: str | None) -> str | None`
@@ -438,10 +497,10 @@ Realm / Client / Role 프로비저닝 orchestration을 담당합니다.
 
 ### `validate_runtime_security(common, *, keycloak=None, minio=None, milvus=None) -> None`
 
-현재 구현은 production 계열 환경에서 아래 제약만 검사합니다.
+현재 구현은 `CommonConfig.is_production`이 참인 환경에서 아래 제약만 검사합니다.
 
 - `KEYCLOAK_VERIFY_SSL=false` 금지
 - `MINIO_SECURE=false` 금지
 - `MILVUS_SECURE=false` 금지
 
-`common.env.lower()`가 `production` 또는 `prod`가 아니면 아무 것도 하지 않습니다.
+`is_production`은 `security_mode`가 명시되면 그 값을 사용하고, 아니면 소문자 환경 이름이 `production_aliases`에 포함되는지 확인합니다.

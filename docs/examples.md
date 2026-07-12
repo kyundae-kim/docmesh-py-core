@@ -44,13 +44,13 @@ print(token.token_type)
 ```python
 from docmesh_py_core import KeycloakAuthService, KeycloakConfig
 
+# 실행 전에 KEYCLOAK_TOKEN_GRANT_TYPE=password와 필요한 Keycloak 환경변수를 설정합니다.
 keycloak = KeycloakConfig()
-keycloak.token_grant_type = "password"
 
 auth = KeycloakAuthService(keycloak)
 token = auth.fetch_access_token(username="alice", password="wonderland")
 
-print(token.access_token)
+print(token.token_type, token.expires_in, bool(token.access_token))
 ```
 
 포인트:
@@ -126,6 +126,7 @@ async def lifespan(app: FastAPI):
     )
     async with runtime:
         app.state.services = runtime
+        app.state.nats = runtime.require("nats")
         yield
 
 
@@ -159,10 +160,34 @@ assert settings.nats is None
 - 선택되지 않은 서비스는 `ServiceConfigs`에서 `None`입니다.
 - `LANGFUSE_ENABLED=false`면 `create_langfuse_client(...)` 결과가 `None`입니다.
 
+## 3.1 PostgreSQL 또는 SQLite 중 하나 조립하기
+
+`load_available_service_configs()`를 사용하는 `assemble_services()`는 환경변수가 존재하는 후보만 로딩합니다. 다음 예제는 PostgreSQL과 SQLite 중 하나 이상을 요구합니다.
+
+```python
+from docmesh_py_core import assemble_services
+
+bundle = assemble_services(
+    {"SQLITE_PATH": ":memory:"},
+    services={"postgres", "sqlite"},
+    one_of=({"postgres", "sqlite"},),
+    check_on_startup=True,
+)
+
+with bundle:
+    sqlite = bundle.clients["sqlite"]
+    with sqlite.connect() as connection:
+        value = connection.exec_driver_sql("SELECT 1").scalar_one()
+        assert value == 1
+```
+
+`one_of`의 각 집합에서는 최소 한 서비스가 구성되어야 합니다. NATS는 동기 `ServiceBundle`에 포함할 수 없으므로 `assemble_service_runtime()`을 사용합니다.
+
 ## 4. Health endpoint 구성 예시
 
 ```python
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 from docmesh_py_core import HealthCheckError, check_all_services
 
@@ -186,10 +211,10 @@ def health(request: Request):
             parallel=True,
         )
     except HealthCheckError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-        }
+        return JSONResponse(
+            status_code=503,
+            content=exc.result.to_dict(),
+        )
 
     return {
         "ok": result.ok,
@@ -275,3 +300,46 @@ configure_logging(log_path=Path("./logs/docmesh.log"), force=True)
 
 - `level`을 주지 않으면 `DOCMESH_LOG_LEVEL`을 읽습니다.
 - `log_path` 부모 디렉터리는 자동 생성됩니다.
+
+## 8. JWT 검증 및 사용자 정보 추출
+
+RS256 토큰은 JWKS endpoint에서 검증 키를 가져옵니다. Keycloak 설정의 issuer 및 선택적 audience 검증도 함께 수행됩니다.
+
+```python
+from docmesh_py_core import KeycloakAuthService, KeycloakConfig
+
+keycloak = KeycloakConfig()
+auth = KeycloakAuthService(keycloak, allowed_algorithms=["RS256"])
+
+user = auth.extract_user_info("Bearer <access-token>")
+
+print(user.sub, user.preferred_username)
+print(user.realm_roles, user.client_roles)
+```
+
+실제 토큰 원문이나 `user.claims` 전체는 로그에 기록하지 않습니다.
+
+## 9. Keycloak 프로비저닝
+
+라이브러리는 Admin SDK 구현을 직접 생성하지 않습니다. 소비 애플리케이션이 `ensure_realm()`, `ensure_client()`, `ensure_realm_role()`, `ensure_client_role()` 계약을 구현한 `admin_client`를 주입합니다.
+
+```python
+from docmesh_py_core import KeycloakConfig, KeycloakProvisioner
+
+
+def provision_keycloak(admin_client):
+    keycloak = KeycloakConfig()
+    provisioner = KeycloakProvisioner(keycloak, admin_client=admin_client)
+    result = provisioner.provision()
+
+    return {
+        "created": result.created,
+        "updated": result.updated,
+        "unchanged": result.unchanged,
+        "failed": result.failed,
+        "planned": result.planned,
+        "dry_run": result.dry_run,
+    }
+```
+
+`KEYCLOAK_PROVISIONING_DRY_RUN=true`이면 실제 Admin API 변경 없이 `planned`만 채웁니다. 선언에서 제거된 리소스는 자동 삭제하지 않습니다.

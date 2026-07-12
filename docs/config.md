@@ -8,6 +8,8 @@
 2. 필수 / 선택 / 조건부 필수 값을 구분하기
 3. 코드가 실제로 어떻게 동작하는지 문서와 일치시키기
 
+전체 환경변수 템플릿은 [`.env.example`](../.env.example)을 참고하세요. 실제 secret은 템플릿이나 저장소에 기록하지 않습니다.
+
 ## 1. 공통 원칙
 
 - 모든 서비스 설정은 환경변수에서 읽습니다.
@@ -23,6 +25,22 @@
 - `validate_service_requirements()`로 필수 서비스와 `one_of` 대안 서비스 그룹을 선언적으로 검증할 수 있습니다.
 - `require_minio_bucket()`은 bucket이 필요한 제품만 `MINIO_BUCKET` 필수 검증을 선택적으로 적용할 수 있게 합니다.
 - `CommonConfig.is_production` 판정 결과가 production이면 `validate_runtime_security()`가 추가 보안 제약을 검사합니다.
+
+### 설정값 적용 단계
+
+환경변수가 config model에 존재한다고 해서 모두 SDK 생성자에 직접 전달되는 것은 아닙니다.
+
+| 구분 | 현재 적용 방식 |
+| --- | --- |
+| 공통/서비스 config 필드 | 환경변수 파싱과 validation에 사용 |
+| PostgreSQL pool/timeout/SSL | SQLAlchemy engine 생성 옵션에 직접 반영 |
+| SQLite readonly/WAL/busy timeout | URL, connect args, connection pragma에 반영 |
+| MinIO bucket/timeout/retry | `MinioRuntimeDefaults`에 보존 |
+| Milvus collection/connect timeout/retry/secure | `MilvusRuntimeDefaults`에 보존 |
+| Ollama model/retry | `OllamaRuntimeDefaults`에 보존 |
+| production TLS 제약 | `validate_runtime_security()`에서 검증 |
+
+`DOCMESH_HEALTHCHECK_ENABLED`는 `check_on_startup`에 자동 연결되지 않습니다. 현재 구현에서는 `CommonConfig.healthcheck_enabled`에 로딩될 뿐이며, 소비 애플리케이션이 이 값을 읽어 `assemble_services()` 또는 `assemble_service_runtime()`의 `check_on_startup` 정책을 결정해야 합니다.
 
 ## 2. 공통 환경변수
 
@@ -86,8 +104,8 @@
 | --- | --- | --- | --- |
 | `KEYCLOAK_TOKEN_GRANT_TYPE` | 아니요 | `client_credentials` | 토큰 grant type (`client_credentials`, `password`) |
 | `KEYCLOAK_TOKEN_SCOPE` | 아니요 | 없음 | 기본 scope |
-| `KEYCLOAK_TOKEN_USERNAME` | 아니요 | 없음 | 예시/테스트용 보조 값 |
-| `KEYCLOAK_TOKEN_PASSWORD` | 아니요 | 없음 | 예시/테스트용 보조 값 |
+| `KEYCLOAK_TOKEN_USERNAME` | 아니요 | 없음 | password grant 기본 username; 함수 인자가 우선 |
+| `KEYCLOAK_TOKEN_PASSWORD` | 아니요 | 없음 | password grant 기본 password; 함수 인자가 우선 |
 
 중요:
 
@@ -251,7 +269,7 @@
 규칙:
 
 - `NATS_SERVERS`는 쉼표 구분 문자열을 list로 파싱합니다.
-- 인증 방식은 아래 셋 중 하나만 선택할 수 있습니다.
+- 인증 없이 연결하거나, 인증이 필요한 경우 아래 셋 중 최대 하나만 선택할 수 있습니다.
   - `NATS_USER` + `NATS_PASSWORD`
   - `NATS_TOKEN`
   - `NATS_CREDS_FILE`
@@ -295,6 +313,30 @@
 
 - `SQLITE_PATH`
 
+#### MinIO 객체 저장소
+
+필수:
+
+- `MINIO_ENDPOINT`
+- `MINIO_ACCESS_KEY`
+- `MINIO_SECRET_KEY`
+
+운영 환경에서는 기본값 `MINIO_SECURE=true`를 유지해야 합니다.
+
+#### Milvus 벡터 저장소
+
+필수:
+
+- `MILVUS_URI`
+
+`MILVUS_SECURE` 기본값은 `false`이므로 production으로 판정되는 환경에서는 반드시 `MILVUS_SECURE=true`를 설정해야 합니다.
+
+#### Ollama 모델 서비스
+
+필수:
+
+- `OLLAMA_HOST`
+
 #### Langfuse 비활성화
 
 최소:
@@ -315,7 +357,7 @@
 
 - `NATS_SERVERS`
 
-아래 세 모드 중 **하나만** 선택합니다.
+인증이 필요하지 않으면 모두 생략할 수 있습니다. 인증이 필요한 경우 아래 세 모드 중 **최대 하나만** 선택합니다.
 
 1. user/password
    - `NATS_USER`
@@ -397,7 +439,8 @@
 
 의미:
 
-- `DOCMESH_ENV`가 `production` 또는 `prod`면 보안 검증이 추가됩니다.
+- `DOCMESH_SECURITY_MODE`가 설정되면 그 값으로 운영 여부를 판정합니다.
+- 설정되지 않으면 소문자 `DOCMESH_ENV`가 `DOCMESH_PRODUCTION_ALIASES`에 포함될 때 보안 검증이 추가됩니다.
 
 제약:
 

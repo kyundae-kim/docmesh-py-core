@@ -2,7 +2,7 @@
 
 ## 1. 목적
 
-이 문서는 현재 구현(v0.1.3)을 기준으로 `docmesh-py-core`의 소프트웨어 요구사항과 실제 동작 계약을 요약한다.
+이 문서는 현재 구현(v0.1.4)을 기준으로 `docmesh-py-core`의 소프트웨어 요구사항과 실제 동작 계약을 요약한다.
 
 ## 2. 시스템 범위
 
@@ -64,6 +64,9 @@
 9. 조립 시 선택적으로 startup healthcheck를 수행하고 실패 시 생성된 리소스를 정리해야 한다.
 10. PostgreSQL과 SQLite factory는 추가 SQLAlchemy engine 옵션과 connect arguments 병합을 지원해야 한다.
 11. NATS 비동기 lifecycle은 동기 서비스 bundle과 분리해야 한다.
+12. 비동기 runtime은 NATS를 포함한 서비스를 함께 조립하고 sync/async healthcheck 및 종료를 처리해야 한다.
+13. 비동기 healthcheck는 개별 timeout과 전체 timeout을 지원해야 한다.
+14. 비동기 runtime 생성 또는 startup healthcheck 실패 시 이미 생성된 클라이언트를 best-effort로 정리해야 한다.
 
 ### FR-3. SQLite
 
@@ -84,6 +87,7 @@
 7. 병렬 실행 시 결과 순서는 입력 순서를 유지해야 한다.
 8. 결과 객체는 JSON-friendly dict 변환을 제공해야 한다.
 9. required 서비스 실패 예외는 실패한 서비스 상태 객체를 제공해야 한다.
+10. 비동기 집계는 동기 함수와 awaitable 함수 모두를 처리해야 한다.
 
 ### FR-5. 오류 처리 및 로깅
 
@@ -120,7 +124,7 @@
 5. 응답은 최소한 Access Token, Token Type, Expires In을 포함해야 한다.
 6. 실패 시 설정 오류, 인증 실패, 일시적 오류를 구분해야 한다.
 7. 토큰 원문과 Refresh Token은 로그/예외/이벤트에 노출되면 안 된다.
-8. `password` grant의 username/password는 현재 설정 객체가 아니라 함수 인자로 받아야 한다.
+8. `password` grant의 username/password는 함수 인자를 우선 사용하고, 생략된 값은 설정 객체의 `token_username`/`token_password`에서 가져와야 한다.
 
 ### FR-8. JWT 검증 및 사용자 정보 추출
 
