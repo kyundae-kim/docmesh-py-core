@@ -43,8 +43,8 @@
 
 ### integration 테스트 방침
 
-- integration 테스트는 실제 네트워크, 실제 SDK, 테스트 컨테이너 또는 별도 테스트용 서비스에 연결합니다.
-- 실행 조건은 별도 플래그가 아니라 `DOCMESH_ENV=integration` 같은 실행 환경 식별자를 기준으로 합니다.
+- integration 테스트는 실제 네트워크, 실제 SDK, 테스트 컨테이너 또는 별도 테스트용 서비스에 연결합니다. SQLite 항목은 외부 서비스 없이 로컬 `:memory:` 데이터베이스를 사용하는 integration-marked smoke test입니다.
+- 외부 서비스 테스트의 실행 조건은 별도 플래그가 아니라 `DOCMESH_ENV=integration` 실행 환경 식별자를 기준으로 합니다.
 - `test_docmesh_py_core/conftest.py`의 integration helper는 `env/integration.env`와 프로세스 환경을 조합해 전용 `*IntegrationConfig`를 생성합니다.
 - service별 integration 테스트는 일반 `load_service_configs()` 전체 로더보다 서비스별 integration config class를 직접 사용하는 경로를 우선합니다.
 - 실패 원인 분석을 위해 endpoint, marker, 환경 구분은 남기되 secret/token/password는 남기지 않습니다.
@@ -210,7 +210,7 @@
 ### 실행 환경 구성
 
 - 로컬 실행은 `env/integration.env`를 우선 기준으로 삼고, 프로세스 환경변수가 이를 덮을 수 있습니다.
-- integration helper는 `DOCMESH_ENV=integration`이 아니면 테스트를 skip 합니다.
+- 외부 서비스 integration 테스트는 helper를 통해 `DOCMESH_ENV=integration`이 아니면 skip 합니다. SQLite `:memory:` smoke test는 자체 격리 환경을 구성하므로 이 외부 서비스 gate를 호출하지 않습니다.
 - 테스트 데이터는 운영 계정이 아닌 전용 realm, bucket, database, client, token으로 분리합니다.
 
 예시:
@@ -245,7 +245,9 @@ test_docmesh_py_core/
 ├── test_config.py
 ├── test_env_example.py
 ├── test_factories.py
+├── test_function_logging.py
 ├── test_health.py
+├── test_integration_services.py
 ├── test_keycloak.py
 ├── test_keycloak_provisioning.py
 ├── test_observability.py

@@ -218,6 +218,38 @@ def test_keycloak_auth_service_accepts_password_grant_credentials_from_function_
     )
 
 
+def test_keycloak_auth_service_falls_back_to_password_grant_config_credentials():
+    http_client = Mock()
+    http_client.post.return_value = {
+        "status_code": 200,
+        "json": {"access_token": "token", "token_type": "Bearer", "expires_in": 300},
+    }
+    config = _config()
+    config.token_grant_type = "password"
+    config.token_username = "config-user"
+    config.token_password = "config-password"
+    KeycloakAuthService(config, http_client=http_client).fetch_access_token()
+    payload = http_client.post.call_args.kwargs["data"]
+    assert payload["username"] == "config-user"
+    assert payload["password"] == "config-password"
+
+
+def test_keycloak_auth_service_function_password_credentials_override_config():
+    http_client = Mock()
+    http_client.post.return_value = {
+        "status_code": 200,
+        "json": {"access_token": "token", "token_type": "Bearer", "expires_in": 300},
+    }
+    config = _config()
+    config.token_grant_type = "password"
+    config.token_username = "config-user"
+    config.token_password = "config-password"
+    KeycloakAuthService(config, http_client=http_client).fetch_access_token(username="argument-user", password="argument-password")
+    payload = http_client.post.call_args.kwargs["data"]
+    assert payload["username"] == "argument-user"
+    assert payload["password"] == "argument-password"
+
+
 def test_keycloak_auth_service_extracts_standard_user_info_and_roles():
     signing_key = "unit-test-signing-key-32-bytes-min"
     now = datetime.now(UTC)

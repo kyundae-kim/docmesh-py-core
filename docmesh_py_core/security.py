@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from .function_logging import log_function_boundary
 SENSITIVE_KEYWORDS = ('password', 'passwd', 'secret', 'token', 'apikey', 'api_key', 'access_key', 'client_secret')
@@ -31,6 +32,8 @@ def mask_sensitive_value(raw: str | None) -> str | None:
     except Exception:
         pass
     lowered = value.lower()
+    if lowered.startswith('bearer ') or re.fullmatch(r'eyj[a-zA-Z0-9_.-]*\.[a-zA-Z0-9_.-]+', value, re.IGNORECASE):
+        return '***'
     if any((keyword in lowered for keyword in SENSITIVE_KEYWORDS)):
         masked = value
         replaced_specific_value = False
@@ -49,4 +52,4 @@ def mask_sensitive_value(raw: str | None) -> str | None:
                     masked = f'{masked[:start]}***{masked[end:]}'
                     replaced_specific_value = True
         return masked if replaced_specific_value else '***'
-    return '***'
+    return value

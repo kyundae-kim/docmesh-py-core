@@ -2,7 +2,7 @@
 
 ## 1. 목적
 
-이 문서는 현재 구현(v0.1.3)을 기준으로 `docmesh-py-core`의 소프트웨어 요구사항과 실제 동작 계약을 요약한다.
+이 문서는 현재 구현(v0.2.0)을 기준으로 `docmesh-py-core`의 소프트웨어 요구사항과 실제 동작 계약을 요약한다.
 
 ## 2. 시스템 범위
 
@@ -48,6 +48,8 @@
 5. `load_service_configs()` 경로는 검증 오류를 `ConfigError`로 래핑해야 한다.
 6. 서비스 선택 인자가 없으면 지원 서비스 전체를 로딩해야 한다.
 7. 서비스 선택 인자가 있으면 선택된 서비스만 로딩하고 나머지는 `None`이어야 한다.
+8. 필수 서비스와 대안 서비스 그룹을 선언적으로 검증할 수 있어야 한다.
+9. MinIO bucket 필수 여부는 제품이 opt-in validation으로 지정할 수 있어야 한다.
 
 ### FR-2. 클라이언트 생성
 
@@ -58,6 +60,13 @@
 5. 다른 서비스는 팩토리 호출 시 클라이언트 객체를 즉시 생성할 수 있다.
 6. PostgreSQL과 SQLite는 같은 진입점이 아니라 별도 factory를 사용한다.
 7. 종료가 필요한 클라이언트는 명시적 종료 인터페이스를 제공해야 한다.
+8. 동기 서비스 조립 결과는 configs, clients, checks, selected services와 일괄 종료 인터페이스를 제공해야 한다.
+9. 조립 시 선택적으로 startup healthcheck를 수행하고 실패 시 생성된 리소스를 정리해야 한다.
+10. PostgreSQL과 SQLite factory는 추가 SQLAlchemy engine 옵션과 connect arguments 병합을 지원해야 한다.
+11. NATS 비동기 lifecycle은 동기 서비스 bundle과 분리해야 한다.
+12. 비동기 runtime은 NATS를 포함한 서비스를 함께 조립하고 sync/async healthcheck 및 종료를 처리해야 한다.
+13. 비동기 healthcheck는 개별 timeout과 전체 timeout을 지원해야 한다.
+14. 비동기 runtime 생성 또는 startup healthcheck 실패 시 이미 생성된 클라이언트를 best-effort로 정리해야 한다.
 
 ### FR-3. SQLite
 
@@ -71,11 +80,14 @@
 
 1. 서비스별 상태 확인 함수를 제공해야 한다.
 2. 전체 서비스 집계 상태 확인 인터페이스를 제공해야 한다.
-3. 결과에는 최소한 `service`, `ok`, `latency_ms`, `error`가 포함되어야 한다.
+3. 결과에는 최소한 `service`, `ok`, `latency_ms`, `required`, `error`, `error_type`이 포함되어야 한다.
 4. 오류 원인에는 민감정보가 포함되면 안 된다.
 5. required 서비스 실패 여부를 `required_services` 인자로 구분할 수 있어야 한다.
 6. 병렬 실행 옵션을 지원해야 한다.
 7. 병렬 실행 시 결과 순서는 입력 순서를 유지해야 한다.
+8. 결과 객체는 JSON-friendly dict 변환을 제공해야 한다.
+9. required 서비스 실패 예외는 실패한 서비스 상태 객체를 제공해야 한다.
+10. 비동기 집계는 동기 함수와 awaitable 함수 모두를 처리해야 한다.
 
 ### FR-5. 오류 처리 및 로깅
 
@@ -112,7 +124,7 @@
 5. 응답은 최소한 Access Token, Token Type, Expires In을 포함해야 한다.
 6. 실패 시 설정 오류, 인증 실패, 일시적 오류를 구분해야 한다.
 7. 토큰 원문과 Refresh Token은 로그/예외/이벤트에 노출되면 안 된다.
-8. `password` grant의 username/password는 현재 설정 객체가 아니라 함수 인자로 받아야 한다.
+8. `password` grant의 username/password는 함수 인자를 우선 사용하고, 생략된 값은 설정 객체의 `token_username`/`token_password`에서 가져와야 한다.
 
 ### FR-8. JWT 검증 및 사용자 정보 추출
 

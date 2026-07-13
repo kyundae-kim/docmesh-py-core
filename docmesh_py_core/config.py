@@ -1,13 +1,35 @@
 from __future__ import annotations
+from collections.abc import Mapping
 from dataclasses import dataclass
+import logging
+import re
 import warnings
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from .function_logging import log_function_boundary
 
+logger = logging.getLogger(__name__)
+
+@dataclass(frozen=True)
+class ConfigIssue:
+    service: str
+    env_key: str | None
+    reason: str
+    error_type: str
+    remediation: str | None = None
+
+
 class ConfigError(ValueError):
-    pass
+    def __init__(self, message: str, *, issues: tuple[ConfigIssue, ...] = ()):
+        super().__init__(message)
+        self.issues = issues
+        self.errors = issues
+        services = {issue.service for issue in issues}
+        self.service = next(iter(services)) if len(services) == 1 else None
+        self.env_keys = tuple(dict.fromkeys(
+            issue.env_key for issue in issues if issue.env_key is not None
+        ))
 CsvList = Annotated[list[str], NoDecode]
 SettingsT = TypeVar('SettingsT', bound='DocmeshBaseSettings')
 SUPPORTED_SERVICES = frozenset({'keycloak', 'postgres', 'sqlite', 'minio', 'milvus', 'ollama', 'langfuse', 'nats'})
@@ -58,12 +80,27 @@ class CommonConfig(DocmeshBaseSettings):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='DOCMESH_')
     env: str = 'development'
     healthcheck_enabled: bool = True
+    security_mode: Literal['development', 'production'] | None = None
+    production_aliases: CsvList = Field(default_factory=lambda: ['prod', 'production'])
 
     @field_validator('healthcheck_enabled', mode='before')
     @classmethod
     @log_function_boundary()
     def parse_healthcheck_enabled(cls, value: Any) -> Any:
         return cls._parse_bool(value, 'healthcheck_enabled')
+
+    @field_validator('production_aliases', mode='before')
+    @classmethod
+    @log_function_boundary()
+    def parse_production_aliases(cls, value: Any) -> list[str]:
+        return [alias.lower() for alias in cls._parse_csv(value)]
+
+    @property
+    @log_function_boundary()
+    def is_production(self) -> bool:
+        if self.security_mode is not None:
+            return self.security_mode == 'production'
+        return self.env.lower() in self.production_aliases
 
 class KeycloakDiscoveryConfig(DocmeshBaseSettings):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
@@ -83,13 +120,13 @@ class KeycloakDiscoveryConfig(DocmeshBaseSettings):
 class KeycloakConfig(KeycloakDiscoveryConfig):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
     client_id: str
-    client_secret: str | None = None
+    client_secret: str | None = Field(default=None, repr=False)
     verify_ssl: bool = True
     audience: str | None = None
     token_grant_type: str = 'client_credentials'
     token_scope: str | None = None
     token_username: str | None = None
-    token_password: str | None = None
+    token_password: str | None = Field(default=None, repr=False)
     request_timeout_seconds: int = Field(default=10, ge=1)
     max_retries: int = Field(default=3, ge=0)
     jwks_cache_ttl_seconds: int = Field(default=300, ge=0)
@@ -97,9 +134,9 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
     provisioning_dry_run: bool = False
     admin_realm: str = 'master'
     admin_client_id: str = 'admin-cli'
-    admin_client_secret: str | None = None
+    admin_client_secret: str | None = Field(default=None, repr=False)
     admin_username: str | None = None
-    admin_password: str | None = None
+    admin_password: str | None = Field(default=None, repr=False)
     realm_enabled: bool = True
     realm_display_name: str | None = None
     client_public: bool = False
@@ -177,7 +214,7 @@ class PostgresConfig(DocmeshBaseSettings):
         required_fields = {self.env_key('host'): self.host, self.env_key('db'): self.db, self.env_key('user'): self.user, self.env_key('password'): self.password}
         missing = [name for name, value in required_fields.items() if value is None]
         if missing:
-            raise ValueError(f'Missing required environment variable: {missing[0]}')
+            raise ValueError(f'Missing required environment variables: {", ".join(missing)}')
         return self
 
 class SqliteConfig(DocmeshBaseSettings):
@@ -341,6 +378,44 @@ class ServiceConfigs:
     def docmesh_env(self) -> str:
         return self.common.env
 
+
+    def _require(self, service: str) -> Any:
+        config = getattr(self, service, None)
+        if config is not None:
+            return config
+        issue = ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Service configuration is not loaded: {service}',
+            error_type='service_not_loaded',
+            remediation=f'Include {service} in the requested services and provide its configuration',
+        )
+        raise ConfigError(issue.reason, issues=(issue,))
+
+    def require_keycloak(self) -> KeycloakConfig:
+        return self._require('keycloak')
+
+    def require_postgres(self) -> PostgresConfig:
+        return self._require('postgres')
+
+    def require_sqlite(self) -> SqliteConfig:
+        return self._require('sqlite')
+
+    def require_minio(self) -> MinioConfig:
+        return self._require('minio')
+
+    def require_milvus(self) -> MilvusConfig:
+        return self._require('milvus')
+
+    def require_ollama(self) -> OllamaConfig:
+        return self._require('ollama')
+
+    def require_langfuse(self) -> LangfuseConfig:
+        return self._require('langfuse')
+
+    def require_nats(self) -> NatsConfig:
+        return self._require('nats')
+
 @log_function_boundary()
 def _normalize_requested_services(services: set[str] | None) -> set[str]:
     if services is None:
@@ -369,25 +444,161 @@ def _rewrite_validation_message(settings_cls: type[SettingsT], exc: ValidationEr
     return '\n'.join(dict.fromkeys(rewritten_lines))
 
 @log_function_boundary()
+def _validation_issues(settings_cls: type[SettingsT], exc: ValidationError) -> tuple[ConfigIssue, ...]:
+    service = str(settings_cls.model_config.get('env_prefix', '')).rstrip('_').lower() or 'common'
+    issues: list[ConfigIssue] = []
+    seen: set[tuple[str | None, str]] = set()
+    for error in exc.errors():
+        loc = error.get('loc', ())
+        field_name = loc[0] if loc else None
+        message = error.get('msg', 'Invalid configuration')
+        env_keys = re.findall(r'\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b', message)
+        if error.get('type') == 'missing' and isinstance(field_name, str):
+            env_keys = [settings_cls.env_key(field_name)]
+        if not env_keys:
+            env_keys = [settings_cls.env_key(field_name) if isinstance(field_name, str) else None]
+        for env_key in env_keys:
+            reason = 'missing' if error.get('type') == 'missing' or message.startswith('Value error, Missing required') else message
+            identity = (env_key, reason)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            issues.append(ConfigIssue(
+                service=service,
+                env_key=env_key,
+                reason=reason,
+                error_type=str(error.get('type', 'validation_error')),
+                remediation=(f'Set {env_key} to a valid value' if env_key else None),
+            ))
+    return tuple(issues)
+
+@log_function_boundary()
 def _load_runtime_settings(settings_cls: type[SettingsT]) -> SettingsT:
     try:
         return settings_cls()
     except ValidationError as exc:
-        raise ConfigError(_rewrite_validation_message(settings_cls, exc)) from exc
+        raise ConfigError(_rewrite_validation_message(settings_cls, exc), issues=_validation_issues(settings_cls, exc)) from exc
+
+@log_function_boundary()
+def _load_mapping_settings(settings_cls: type[SettingsT], env: Mapping[str, str]) -> SettingsT:
+    normalized_env = {str(key).upper(): value for key, value in env.items()}
+    values = {
+        field_name: normalized_env[settings_cls.env_key(field_name).upper()]
+        for field_name in settings_cls.model_fields
+        if settings_cls.env_key(field_name).upper() in normalized_env
+    }
+    try:
+        return settings_cls(_env_prefix='__DOCMESH_MAPPING_DISABLED__', **values)
+    except ValidationError as exc:
+        raise ConfigError(_rewrite_validation_message(settings_cls, exc), issues=_validation_issues(settings_cls, exc)) from exc
+
+@log_function_boundary()
+def _load_settings(settings_cls: type[SettingsT], env: Mapping[str, str] | None) -> SettingsT:
+    return _load_runtime_settings(settings_cls) if env is None else _load_mapping_settings(settings_cls, env)
+
+@log_function_boundary()
+def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[str, str]) -> bool:
+    prefix = str(settings_cls.model_config.get('env_prefix', '')).upper()
+    return any(str(key).upper().startswith(prefix) for key in env)
 
 @log_function_boundary()
 def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> None:
-    if common.env.lower() not in {'production', 'prod'}:
+    if not common.is_production:
         return
     if ((keycloak is not None and (not keycloak.verify_ssl)) or (minio is not None and (not minio.secure)) or (milvus is not None and (not milvus.secure))):
         raise ConfigError('SSL verification cannot be disabled in production')
 
 @log_function_boundary()
-def load_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
-    common = _load_runtime_settings(CommonConfig)
+def load_service_configs(env: Mapping[str, str] | None=None, *, services: set[str] | None=None) -> ServiceConfigs:
+    common = _load_settings(CommonConfig, env)
+    logger.info(
+        'runtime_security_mode',
+        extra={
+            'docmesh_env': common.env,
+            'security_mode': 'production' if common.is_production else 'development',
+        },
+    )
     selected_services = _normalize_requested_services(services)
-    service_configs = ServiceConfigs(common=common, keycloak=(_load_runtime_settings(KeycloakConfig) if 'keycloak' in selected_services else None), postgres=(_load_runtime_settings(PostgresConfig) if 'postgres' in selected_services else None), sqlite=(_load_runtime_settings(SqliteConfig) if 'sqlite' in selected_services else None), minio=(_load_runtime_settings(MinioConfig) if 'minio' in selected_services else None), milvus=(_load_runtime_settings(MilvusConfig) if 'milvus' in selected_services else None), ollama=(_load_runtime_settings(OllamaConfig) if 'ollama' in selected_services else None), langfuse=(_load_runtime_settings(LangfuseConfig) if 'langfuse' in selected_services else None), nats=(_load_runtime_settings(NatsConfig) if 'nats' in selected_services else None))
+    langfuse = None
+    if 'langfuse' in selected_services:
+        langfuse_env = env
+        if env is not None and not any(str(key).upper() == 'LANGFUSE_ENVIRONMENT' for key in env):
+            langfuse_env = {**env, 'LANGFUSE_ENVIRONMENT': common.env}
+        langfuse = _load_settings(LangfuseConfig, langfuse_env)
+    service_configs = ServiceConfigs(common=common, keycloak=(_load_settings(KeycloakConfig, env) if 'keycloak' in selected_services else None), postgres=(_load_settings(PostgresConfig, env) if 'postgres' in selected_services else None), sqlite=(_load_settings(SqliteConfig, env) if 'sqlite' in selected_services else None), minio=(_load_settings(MinioConfig, env) if 'minio' in selected_services else None), milvus=(_load_settings(MilvusConfig, env) if 'milvus' in selected_services else None), ollama=(_load_settings(OllamaConfig, env) if 'ollama' in selected_services else None), langfuse=langfuse, nats=(_load_settings(NatsConfig, env) if 'nats' in selected_services else None))
     validate_runtime_security(common, keycloak=service_configs.keycloak, minio=service_configs.minio, milvus=service_configs.milvus)
     return service_configs
+
+@log_function_boundary()
+def load_available_service_configs(env: Mapping[str, str], *, services: set[str] | None=None) -> ServiceConfigs:
+    selected_services = _normalize_requested_services(services)
+    config_classes: dict[str, type[DocmeshBaseSettings]] = {
+        'keycloak': KeycloakConfig,
+        'postgres': PostgresConfig,
+        'sqlite': SqliteConfig,
+        'minio': MinioConfig,
+        'milvus': MilvusConfig,
+        'ollama': OllamaConfig,
+        'langfuse': LangfuseConfig,
+        'nats': NatsConfig,
+    }
+    available_services = {
+        service for service in selected_services
+        if _service_is_present(config_classes[service], env)
+    }
+    return load_service_configs(env, services=available_services)
+
+
+@log_function_boundary()
+def validate_service_requirements(
+    configs: ServiceConfigs,
+    *,
+    required: set[str] | None = None,
+    one_of: tuple[set[str], ...] = (),
+) -> frozenset[str]:
+    required_services = _normalize_requested_services(required or set())
+    alternative_groups = tuple(_normalize_requested_services(group) for group in one_of)
+    configured = frozenset(
+        service for service in SUPPORTED_SERVICES
+        if getattr(configs, service) is not None
+    )
+    issues: list[ConfigIssue] = []
+    for service in sorted(required_services.difference(configured)):
+        issues.append(ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Required service is not configured: {service}',
+            error_type='missing_required_service',
+            remediation=f'Configure the {service} service',
+        ))
+    for group in alternative_groups:
+        if not group:
+            raise ConfigError('Service alternative group cannot be empty')
+        if configured.isdisjoint(group):
+            names = ', '.join(sorted(group))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'At least one service must be configured: {names}',
+                error_type='missing_service_alternative',
+                remediation=f'Configure one of: {names}',
+            ))
+    if issues:
+        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=tuple(issues))
+    return configured
+
+
+@log_function_boundary()
+def require_minio_bucket(config: MinioConfig | None) -> str:
+    if config is not None and config.bucket is not None:
+        return config.bucket
+    issue = ConfigIssue(
+        service='minio',
+        env_key='MINIO_BUCKET',
+        reason='Missing required environment variable: MINIO_BUCKET',
+        error_type='missing',
+        remediation='Set MINIO_BUCKET to the required bucket name',
+    )
+    raise ConfigError(issue.reason, issues=(issue,))
 
 

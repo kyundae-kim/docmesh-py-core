@@ -1,16 +1,16 @@
 [project]
 name = "docmesh-py-core"
-version = "0.1.4"
+version = "0.2.0"
 description = "Core utilities for DocMesh Python SDK"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "pydantic-settings>=2.14.1",
     "langfuse>=4.7.1",
     "minio>=7.2.20",
     "nats-py>=2.15.0",
     "ollama>=0.6.2",
     "psycopg[binary]>=3.3.4",
-    "pydantic-settings>=2.14.1",
     "pyjwt[crypto]>=2.13.0",
     "pymilvus>=3.0.0",
     "sqlalchemy>=2.0.51",

@@ -49,22 +49,78 @@ uv sync
 
 ## 빠른 시작
 
-이 패키지는 보통 세 가지 방식으로 시작합니다.
+이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
 
-### A. 서비스별 config class를 직접 사용하는 경로
+- 애플리케이션 startup/shutdown에서 서비스 lifecycle을 관리할 때는 `assemble_services()` 또는 `assemble_service_runtime()`을 먼저 선택합니다.
+- Keycloak 인증처럼 특정 기능만 사용하거나, CLI·배치·테스트에서 SDK 옵션과 lifecycle을 직접 제어해야 할 때만 서비스별 config/factory API를 사용합니다.
+
+이 정책에 따라 보통 아래 세 가지 방식으로 시작합니다.
+
+### A. 권장: 동기 서비스 assembly 경로
 
 적합한 상황:
 
-- 특정 서비스 SDK만 직접 쓰면 충분함
-- aggregate `ServiceConfigs` 묶음 전체를 들고 다니고 싶지 않음
-- 기능 단위로 config 의존 범위를 최소화하고 싶음
+- 애플리케이션 startup에서 동기 서비스 여러 개를 함께 조립함
+- 선언적 `required` / `one_of` 검증과 startup healthcheck가 필요함
+- 생성된 서비스의 종료를 하나의 bundle로 관리하고 싶음
 
 기본 순서:
 
 1. 환경변수 준비
-2. `CommonConfig()` 또는 필요한 `*Config()` 직접 생성
-3. 필요한 서비스 객체를 해당 config로 직접 생성
-4. 필요한 동작만 수행
+2. `assemble_services()`로 설정 탐색, 요구조건 검증, client 생성을 수행
+3. 필요하면 `check_on_startup=True`로 startup healthcheck 수행
+4. context manager 종료 시 생성된 client를 정리
+
+#### 예시: SQLite 조립
+
+```python
+from docmesh_py_core import assemble_services
+
+bundle = assemble_services(
+    {"SQLITE_PATH": ":memory:"},
+    services={"sqlite"},
+    required={"sqlite"},
+    check_on_startup=True,
+)
+
+with bundle:
+    sqlite = bundle.clients["sqlite"]
+    with sqlite.connect() as conn:
+        conn.exec_driver_sql("SELECT 1")
+```
+
+### B. 권장: 비동기 runtime assembly 경로
+
+적합한 상황:
+
+- NATS를 포함함
+- async healthcheck, timeout, best-effort async cleanup이 필요함
+- FastAPI 등 async lifespan에서 서비스를 함께 관리함
+
+```python
+from docmesh_py_core import assemble_service_runtime
+
+runtime = await assemble_service_runtime(
+    {
+        "SQLITE_PATH": ":memory:",
+        "NATS_SERVERS": "nats://localhost:4222",
+    },
+    services={"sqlite", "nats"},
+    required={"sqlite", "nats"},
+    check_on_startup=True,
+)
+
+async with runtime:
+    nats = runtime.require("nats")
+```
+
+### C. 필요 시: 서비스별 direct API 경로
+
+적합한 상황:
+
+- Keycloak 토큰/JWT처럼 특정 기능만 직접 사용함
+- CLI·배치·테스트에서 특정 SDK의 옵션 또는 lifecycle을 직접 제어함
+- aggregate assembly가 제공하지 않는 SDK별 확장 hook이 필요함
 
 #### 예시: Keycloak 토큰 획득
 
@@ -84,9 +140,9 @@ print(token.token_type, token.expires_in)
 포인트:
 
 - 서비스별 `*Config()` 직접 생성은 pydantic `ValidationError`를 그대로 발생시킵니다.
-- `KeycloakAuthService`, `KeycloakProvisioner`는 신규 코드에서 서비스별 config 직접 주입을 권장합니다.
+- `KeycloakAuthService`, `KeycloakProvisioner`는 direct API가 적합한 대표 사례입니다.
 
-### B. aggregate settings를 로드한 뒤 서비스별 create 함수로 조립하는 경로
+#### 예시: PostgreSQL factory 직접 사용
 
 적합한 상황:
 
@@ -108,7 +164,7 @@ print(token.token_type, token.expires_in)
 from docmesh_py_core import close_service_clients, create_postgres_client, load_service_configs
 
 settings = load_service_configs(services={"postgres"})
-postgres = create_postgres_client(settings.postgres)
+postgres = create_postgres_client(settings.require_postgres())
 
 postgres.check()
 
@@ -124,7 +180,7 @@ close_service_clients([postgres])
 from docmesh_py_core import create_sqlite_client, load_service_configs
 
 settings = load_service_configs(services={"sqlite"})
-sqlite = create_sqlite_client(settings.sqlite)
+sqlite = create_sqlite_client(settings.require_sqlite())
 
 sqlite.check()
 
@@ -134,7 +190,7 @@ with sqlite.connect() as conn:
 sqlite.close()
 ```
 
-### C. 필요한 서비스만 선택 로딩하는 경로
+#### 예시: 필요한 서비스만 선택 로딩하는 direct 경로
 
 적합한 상황:
 
@@ -159,10 +215,10 @@ settings = load_service_configs(
     services={"sqlite", "nats"},
 )
 
-sqlite = create_sqlite_client(settings.sqlite)
+sqlite = create_sqlite_client(settings.require_sqlite())
 sqlite.check()
 
-builder = create_nats_client(settings.nats)
+builder = create_nats_client(settings.require_nats())
 
 assert settings.keycloak is None
 assert settings.minio is None
@@ -196,16 +252,16 @@ print(user.sub, user.preferred_username)
 - 설정: `CommonConfig`, `KeycloakConfig`, `PostgresConfig`, `SqliteConfig`, `ServiceConfigs`
 - 설정 진입점: `CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig`, `load_service_configs`
 - 생성 함수: `create_keycloak_client`, `create_postgres_client`, `create_sqlite_client`, `create_nats_client`
-- 런타임: `KeycloakAuthService`, `KeycloakProvisioner`, `check_all_services`, `close_service_clients`
+- 런타임: `KeycloakAuthService`, `KeycloakProvisioner`, `assemble_services`, `assemble_service_runtime`, `check_all_services`, `async_check_all_services`, `close_service_clients`, `async_close_service_clients`
 - 에러: `ConfigError`, `ServiceClientError`, `ServiceClientWrapperError`
 
 자세한 목록은 [docs/api.md](./docs/api.md)를 참고하세요.
 
 ## 설계 요약
 
-- 서비스별 config를 직접 사용하는 경로를 우선 권장합니다.
-- `load_service_configs()`가 서비스 묶음 로더의 기본 경로입니다.
-
+- 애플리케이션 lifecycle에는 `assemble_services()` 또는 `assemble_service_runtime()`을 우선 권장합니다.
+- 서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.
+- `load_service_configs()`는 direct 경로에서 서비스 묶음을 검증하는 기본 로더입니다.
 - 서비스 생성은 `ServiceFactoryRegistry` 대신 `create_*_client()` 함수 중심입니다.
 - `ServiceClientWrapper`는 `check()`/`close()`/민감정보 마스킹을 표준화합니다.
 - NATS만 예외적으로 `NatsConnectionBuilder`를 반환하며 실제 연결은 비동기로 수행됩니다.

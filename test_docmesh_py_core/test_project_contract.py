@@ -238,7 +238,7 @@ def test_package_root_exports_service_specific_config_api_and_docs_document_load
     assert '"load_service_configs"' in package_init
     assert '"KeycloakConfig"' in package_init
     assert '"CommonConfig"' in package_init
-    assert '### 권장 public config entrypoint' in api_doc
+    assert '### Direct API용 config entrypoint' in api_doc
     assert 'KeycloakAuthService(keycloak)' in api_doc
     assert 'create_postgres_client' in api_doc
     assert 'close_service_clients' in api_doc
@@ -255,11 +255,12 @@ def test_package_root_exports_service_specific_config_api_and_docs_document_load
     assert 'KeycloakConfig()' in examples_doc
     assert '서비스별 config class(`CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig` 등)' in config_doc
     assert 'load_settings' not in config_doc
-    assert '이 패키지는 보통 세 가지 방식으로 시작합니다.' in readme
-    assert '### A. 서비스별 config class를 직접 사용하는 경로' in readme
+    assert '이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.' in readme
+    assert '### A. 권장: 동기 서비스 assembly 경로' in readme
+    assert '### C. 필요 시: 서비스별 direct API 경로' in readme
     assert 'KeycloakAuthService(keycloak)' in readme
-    assert '2. `CommonConfig()` 또는 필요한 `*Config()` 직접 생성' in readme
-    assert '`load_service_configs()`가 서비스 묶음 로더의 기본 경로입니다.' in readme
+    assert '`assemble_services()` 또는 `assemble_service_runtime()`을 우선 권장합니다.' in readme
+    assert '서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.' in readme
     assert 'create_*_client()' in readme
 
 
@@ -303,3 +304,80 @@ def test_security_and_provisioning_test_files_cover_documented_regression_scenar
     assert 'test_mask_sensitive_value_masks_raw_bearer_tokens' in security_test
     assert 'test_keycloak_provisioner_is_idempotent_when_resources_already_exist' in provisioning_test
     assert 'test_keycloak_provisioner_does_not_delete_unspecified_resources' in provisioning_test
+
+
+def test_package_declares_mandatory_service_dependencies_and_public_result_types():
+    pyproject = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project = pyproject["project"]
+    service_packages = ("langfuse", "minio", "nats-py", "ollama", "psycopg", "pymilvus", "sqlalchemy")
+    assert "optional-dependencies" not in project
+    assert all(name in " ".join(project["dependencies"]) for name in service_packages)
+    from docmesh_py_core import ProvisioningResult
+    assert ProvisioningResult.__name__ == "ProvisioningResult"
+
+
+def test_api_examples_do_not_print_tokens_or_mutate_validated_config():
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+
+    assert "print(token.access_token)" not in examples
+    assert 'keycloak.token_grant_type = "password"' not in examples
+    assert "bool(token.access_token)" in examples
+    assert "KEYCLOAK_TOKEN_GRANT_TYPE=password" in examples
+
+
+def test_health_endpoint_example_returns_service_unavailable_with_full_result():
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+
+    assert "JSONResponse" in examples
+    assert "status_code=503" in examples
+    assert "exc.result.to_dict()" in examples
+
+
+def test_api_and_config_docs_describe_health_and_optional_nats_auth_precisely():
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+
+    assert "`HealthCheckError.status`는 첫 번째 required 서비스 실패 상태" in api_doc
+    assert "`HealthCheckError.failures`는 실패한 required 서비스 전체" in api_doc
+    assert "인증 없이 연결하거나, 인증이 필요한 경우 아래 셋 중 최대 하나만 선택" in config_doc
+
+
+def test_api_reference_documents_public_result_fields_and_extension_hooks():
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+
+    for heading in (
+        "### 공개 결과 및 오류 데이터 구조",
+        "#### `AccessTokenResult`",
+        "#### `ProvisioningResult`",
+        "#### `ConfigIssue`",
+        "#### `ServiceCloseFailure`",
+        "### Factory 확장 hook",
+        "### 주요 예외 및 cleanup 계약",
+    ):
+        assert heading in api_doc
+    for field_name in ("refresh_token", "planned", "remediation", "runtime_defaults"):
+        assert f"`{field_name}`" in api_doc
+
+
+def test_examples_cover_service_assembly_alternatives_jwt_and_provisioning():
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+
+    for snippet in (
+        "assemble_services(",
+        'one_of=({"postgres", "sqlite"},)',
+        'runtime.require("nats")',
+        "extract_user_info(",
+        "KeycloakProvisioner(",
+        "provisioner.provision()",
+    ):
+        assert snippet in examples
+
+
+def test_config_guide_distinguishes_runtime_wiring_and_links_env_template():
+    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+
+    assert "[`.env.example`](../.env.example)" in config_doc
+    assert "### 설정값 적용 단계" in config_doc
+    assert "`DOCMESH_HEALTHCHECK_ENABLED`는 `check_on_startup`에 자동 연결되지 않습니다" in config_doc
+    for heading in ("#### MinIO 객체 저장소", "#### Milvus 벡터 저장소", "#### Ollama 모델 서비스"):
+        assert heading in config_doc
