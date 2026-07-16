@@ -5,6 +5,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 import inspect
 import time
+from .error_utils import exception_reason_code
 from .security import mask_sensitive_value
 from .function_logging import log_function_boundary
 from .errors import StartupCheckError
@@ -61,7 +62,7 @@ def _run_service_check(service_name: str, check: CheckFn, *, required: bool, tim
     except Exception as exc:
         latency_ms = int(round((timer() - start) * 1000))
         error = mask_sensitive_value(str(exc))
-        return (ServiceHealthStatus(service=service_name, ok=False, latency_ms=latency_ms, required=required, error=error, error_type=_error_type(exc)), exc)
+        return (ServiceHealthStatus(service=service_name, ok=False, latency_ms=latency_ms, required=required, error=error, error_type=exception_reason_code(exc)), exc)
     latency_ms = int(round((timer() - start) * 1000))
     return (ServiceHealthStatus(service=service_name, ok=True, latency_ms=latency_ms, required=required), None)
 
@@ -167,20 +168,10 @@ async def _run_async_service_check(
         latency_ms = int(round((timer() - start) * 1000))
         return ServiceHealthStatus(
             service=service_name, ok=False, latency_ms=latency_ms, required=required,
-            error=mask_sensitive_value(str(exc)), error_type=_error_type(exc),
+            error=mask_sensitive_value(str(exc)), error_type=exception_reason_code(exc),
         ), exc
     latency_ms = int(round((timer() - start) * 1000))
     return ServiceHealthStatus(
         service=service_name, ok=True, latency_ms=latency_ms, required=required,
     ), None
 
-
-@log_function_boundary()
-def _error_type(exc: Exception) -> str:
-    name = exc.__class__.__name__
-    characters: list[str] = []
-    for index, char in enumerate(name):
-        if char.isupper() and index > 0:
-            characters.append('_')
-        characters.append(char.lower())
-    return ''.join(characters) or 'error'

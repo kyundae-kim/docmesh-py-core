@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine, URL, make_url
 
 from .config import ConfigError, ConfigIssue, KeycloakConfig, LangfuseConfig, MilvusConfig, MinioConfig, NatsConfig, OllamaConfig, PostgresConfig, SERVICE_CONFIG_TYPES, ServiceConfigs, SqliteConfig, load_available_service_configs, validate_service_requirements
+from .error_utils import exception_reason_code
 from .errors import ServiceNotInitializedError, ServiceNotSelectedError, ServiceUnavailableError, ShutdownError
 from .function_logging import log_function_boundary
 from .health import HealthCheckResult, async_check_all_services, check_all_services
@@ -149,7 +150,7 @@ class ServiceClientWrapper(Generic[ClientT]):
             raise ServiceClientWrapperError(
                 service=self.service_name,
                 operation='healthcheck',
-                error_type=_error_type(exc),
+                error_type=exception_reason_code(exc),
                 error=mask_sensitive_value(str(exc)) or 'unknown error',
             ) from exc
 
@@ -549,6 +550,16 @@ SERVICE_CATALOG = MappingProxyType({
 })
 
 
+def _normalize_service_mapping(
+    values: Mapping[Service | str, ClientT] | None,
+) -> dict[Service, ClientT]:
+    """Normalize service-keyed extension hooks at the public API boundary."""
+    return {
+        Service.parse(service): value
+        for service, value in (values or {}).items()
+    }
+
+
 @log_function_boundary()
 async def assemble_service_runtime(
     env: Mapping[str, str],
@@ -558,7 +569,7 @@ async def assemble_service_runtime(
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
-    factory_overrides: Mapping[str, Callable[[Any], Any]] | None = None,
+    factory_overrides: Mapping[Service | str, Callable[[Any], Any]] | None = None,
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
     healthcheck_timeout_seconds: float | None = None,
@@ -611,7 +622,7 @@ async def assemble_service_runtime(
     )
     selected_services = frozenset(Service.parse(service) for service in selected_names)
     options = engine_options or {}
-    overrides = factory_overrides or {}
+    overrides = _normalize_service_mapping(factory_overrides)
     clients: dict[Service, Any] = {}
     try:
         for service, descriptor in SERVICE_CATALOG.items():
@@ -662,8 +673,8 @@ def assemble_services(
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
-    factory_overrides: Mapping[str, Callable[[Any], ServiceClientWrapper[Any] | None]] | None = None,
-    healthcheck_overrides: Mapping[str, HealthCheck] | None = None,
+    factory_overrides: Mapping[Service | str, Callable[[Any], ServiceClientWrapper[Any] | None]] | None = None,
+    healthcheck_overrides: Mapping[Service | str, HealthCheck] | None = None,
     lifecycle_hook: Callable[[str, ServiceClientWrapper[Any]], None] | None = None,
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
@@ -686,8 +697,8 @@ def assemble_services(
         )
         raise ConfigError(issue.reason, issues=(issue,))
     options = engine_options or {}
-    overrides = factory_overrides or {}
-    healthchecks = healthcheck_overrides or {}
+    overrides = _normalize_service_mapping(factory_overrides)
+    healthchecks = _normalize_service_mapping(healthcheck_overrides)
     clients: dict[str, ServiceClientWrapper[Any]] = {}
     try:
         for service, descriptor in SERVICE_CATALOG.items():
@@ -847,12 +858,40 @@ async def _close_async_client(client: Any) -> None:
             await close_result
 
 
-@log_function_boundary()
-def _error_type(exc: Exception) -> str:
-    name = exc.__class__.__name__
-    characters: list[str] = []
-    for index, char in enumerate(name):
-        if char.isupper() and index > 0:
-            characters.append('_')
-        characters.append(char.lower())
-    return ''.join(characters) or 'error'
+from .service_clients import (
+    MilvusRuntimeDefaults as MilvusRuntimeDefaults,
+    MinioRuntimeDefaults as MinioRuntimeDefaults,
+    NatsConnectionBuilder as NatsConnectionBuilder,
+    OllamaRuntimeDefaults as OllamaRuntimeDefaults,
+    ServiceClientError as ServiceClientError,
+    ServiceClientProtocol as ServiceClientProtocol,
+    ServiceClientWrapper as ServiceClientWrapper,
+    ServiceClientWrapperError as ServiceClientWrapperError,
+    ServiceContainerProtocol as ServiceContainerProtocol,
+    ServiceHandle as ServiceHandle,
+    _close_async_client as _close_async_client,
+)
+from .service_containers import (
+    ServiceBundle as ServiceBundle,
+    ServiceCloseError as ServiceCloseError,
+    ServiceCloseFailure as ServiceCloseFailure,
+    ServiceRuntime as ServiceRuntime,
+    async_close_service_clients as async_close_service_clients,
+    close_service_clients as close_service_clients,
+)
+from .service_factories import (
+    create_keycloak_client as create_keycloak_client,
+    create_langfuse_client as create_langfuse_client,
+    create_milvus_client as create_milvus_client,
+    create_minio_client as create_minio_client,
+    create_nats_client as create_nats_client,
+    create_ollama_client as create_ollama_client,
+    create_postgres_client as create_postgres_client,
+    create_sqlite_client as create_sqlite_client,
+)
+from .service_catalog import (
+    EnvironmentRequirement as EnvironmentRequirement,
+    SERVICE_CATALOG as SERVICE_CATALOG,
+    ServiceDescriptor as ServiceDescriptor,
+)
+

@@ -137,18 +137,15 @@ def test_close_service_clients_closes_only_clients_that_support_close():
     closable.close.assert_called_once_with()
 
 
-def test_create_postgres_and_minio_clients_are_lazy_wrapped(monkeypatch):
+def test_create_postgres_and_minio_clients_are_lazy_wrapped():
     fake_postgres_client = Mock(name="postgres-client")
     fake_minio_client = Mock(name="minio-client")
     postgres_ctor = Mock(return_value=fake_postgres_client)
     minio_ctor = Mock(return_value=fake_minio_client)
 
-    monkeypatch.setattr("docmesh_py_core.factories.create_engine", postgres_ctor)
-    monkeypatch.setattr("docmesh_py_core.factories.Minio", minio_ctor)
-
     settings = _settings()
-    postgres_client = create_postgres_client(settings.postgres)
-    minio_client = create_minio_client(settings.minio)
+    postgres_client = create_postgres_client(settings.postgres, client_factory=postgres_ctor)
+    minio_client = create_minio_client(settings.minio, client_factory=minio_ctor)
 
     assert isinstance(postgres_client, ServiceClientWrapper)
     assert isinstance(minio_client, ServiceClientWrapper)
@@ -165,19 +162,16 @@ def test_create_postgres_and_minio_clients_are_lazy_wrapped(monkeypatch):
     )
 
 
-def test_create_keycloak_nats_and_langfuse_clients_use_service_specific_constructors(monkeypatch):
+def test_create_keycloak_nats_and_langfuse_clients_use_service_specific_constructors():
     fake_keycloak_client = Mock(name="keycloak-client")
     fake_langfuse_client = Mock(name="langfuse-client")
     keycloak_ctor = Mock(return_value=fake_keycloak_client)
     langfuse_ctor = Mock(return_value=fake_langfuse_client)
 
-    monkeypatch.setattr("docmesh_py_core.factories.KeycloakAuthService", keycloak_ctor)
-    monkeypatch.setattr("docmesh_py_core.factories.Langfuse", langfuse_ctor)
-
     settings = _settings()
-    keycloak_client = create_keycloak_client(settings.keycloak)
+    keycloak_client = create_keycloak_client(settings.keycloak, client_factory=keycloak_ctor)
     nats_client = create_nats_client(settings.nats)
-    langfuse_client = create_langfuse_client(settings.langfuse)
+    langfuse_client = create_langfuse_client(settings.langfuse, client_factory=langfuse_ctor)
 
     assert isinstance(keycloak_client, ServiceClientWrapper)
     assert isinstance(nats_client, NatsConnectionBuilder)
@@ -210,7 +204,7 @@ def test_create_langfuse_client_returns_none_when_disabled():
     assert create_langfuse_client(settings.langfuse) is None
 
 
-def test_create_sqlite_client_creates_wrapper_and_healthcheck(monkeypatch):
+def test_create_sqlite_client_creates_wrapper_and_healthcheck():
     fake_sqlite_client = Mock(name="sqlite-engine")
     connection = Mock()
     connection.exec_driver_sql.return_value = Mock()
@@ -221,10 +215,11 @@ def test_create_sqlite_client_creates_wrapper_and_healthcheck(monkeypatch):
     fake_sqlite_client.dispose = Mock()
 
     sqlite_ctor = Mock(return_value=fake_sqlite_client)
-    monkeypatch.setattr("docmesh_py_core.factories.create_engine", sqlite_ctor)
-    monkeypatch.setattr("docmesh_py_core.factories._configure_sqlite_engine", Mock())
-
-    sqlite_client = create_sqlite_client(_sqlite_settings().sqlite)
+    sqlite_client = create_sqlite_client(
+        _sqlite_settings().sqlite,
+        client_factory=sqlite_ctor,
+        configure_engine=Mock(),
+    )
 
     assert isinstance(sqlite_client, ServiceClientWrapper)
     assert sqlite_client.client is fake_sqlite_client
@@ -233,24 +228,23 @@ def test_create_sqlite_client_creates_wrapper_and_healthcheck(monkeypatch):
     connection.exec_driver_sql.assert_called_once_with("SELECT 1")
 
 
-def test_create_postgres_client_builds_expected_sqlalchemy_url(monkeypatch):
+def test_create_postgres_client_builds_expected_sqlalchemy_url():
     postgres_ctor = Mock(return_value=Mock(name="postgres-engine"))
-    monkeypatch.setattr("docmesh_py_core.factories.create_engine", postgres_ctor)
 
     settings = _settings()
-    create_postgres_client(settings.postgres)
+    create_postgres_client(settings.postgres, client_factory=postgres_ctor)
 
     postgres_url = postgres_ctor.call_args.args[0]
     assert isinstance(postgres_url, URL)
     assert postgres_url.render_as_string(hide_password=True) == "postgresql+psycopg://docmesh:***@db.example.com:5432/app"
 
 
-def test_create_postgres_client_merges_engine_options_over_defaults(monkeypatch):
+def test_create_postgres_client_merges_engine_options_over_defaults():
     postgres_ctor = Mock(return_value=Mock(name="postgres-engine"))
-    monkeypatch.setattr("docmesh_py_core.factories.create_engine", postgres_ctor)
 
     create_postgres_client(
         _settings().postgres,
+        client_factory=postgres_ctor,
         engine_options={
             "pool_pre_ping": True,
             "pool_size": 9,
@@ -268,14 +262,13 @@ def test_create_postgres_client_merges_engine_options_over_defaults(monkeypatch)
     }
 
 
-def test_create_sqlite_client_merges_engine_and_connect_options(monkeypatch):
+def test_create_sqlite_client_merges_engine_and_connect_options():
     sqlite_engine = Mock(name="sqlite-engine")
     sqlite_ctor = Mock(return_value=sqlite_engine)
-    monkeypatch.setattr("docmesh_py_core.factories.create_engine", sqlite_ctor)
-    monkeypatch.setattr("docmesh_py_core.factories._configure_sqlite_engine", Mock())
-
     create_sqlite_client(
         _sqlite_settings().sqlite,
+        client_factory=sqlite_ctor,
+        configure_engine=Mock(),
         engine_options={
             "echo": True,
             "connect_args": {"check_same_thread": True},
@@ -342,6 +335,39 @@ def test_assemble_services_supports_factory_and_healthcheck_overrides_with_lifec
     factory.assert_called_once_with(bundle.configs.require_sqlite())
     healthcheck.assert_called_once_with()
     lifecycle_hook.assert_called_once_with("sqlite", wrapper)
+
+
+def test_assemble_services_normalizes_case_insensitive_override_keys():
+    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
+    factory = Mock(return_value=wrapper)
+    healthcheck = Mock(return_value=None)
+
+    bundle = assemble_services(
+        {"SQLITE_PATH": ":memory:"},
+        services={"sqlite"},
+        required={"sqlite"},
+        factory_overrides={"SQLITE": factory},
+        healthcheck_overrides={"SQLITE": healthcheck},
+        check_on_startup=True,
+    )
+
+    factory.assert_called_once_with(bundle.configs.require_sqlite())
+    healthcheck.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_assemble_service_runtime_normalizes_case_insensitive_factory_override_keys():
+    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
+    factory = Mock(return_value=wrapper)
+
+    runtime = await assemble_service_runtime(
+        {"SQLITE_PATH": ":memory:"},
+        plan=RuntimePlan(services=(Service.SQLITE,)),
+        factory_overrides={"SQLITE": factory},
+    )
+
+    factory.assert_called_once_with(runtime.configs.require_sqlite())
+    await runtime.close()
 
 
 def test_service_container_protocol_exposes_minimal_consumer_runtime_contract():
@@ -422,18 +448,15 @@ def test_service_bundle_and_assembly_are_public_package_exports():
     assert package_root.async_close_service_clients is async_close_service_clients
 
 
-def test_create_service_specific_default_clients(monkeypatch):
+def test_create_service_specific_default_clients():
     fake_milvus_client = Mock(name="milvus-client")
     fake_ollama_client = Mock(name="ollama-client")
     milvus_ctor = Mock(return_value=fake_milvus_client)
     ollama_ctor = Mock(return_value=fake_ollama_client)
 
-    monkeypatch.setattr("docmesh_py_core.factories.MilvusClient", milvus_ctor)
-    monkeypatch.setattr("docmesh_py_core.factories.OllamaClient", ollama_ctor)
-
     settings = _settings()
-    milvus_client = create_milvus_client(settings.milvus)
-    ollama_client = create_ollama_client(settings.ollama)
+    milvus_client = create_milvus_client(settings.milvus, client_factory=milvus_ctor)
+    ollama_client = create_ollama_client(settings.ollama, client_factory=ollama_ctor)
 
     assert isinstance(milvus_client, ServiceClientWrapper)
     assert isinstance(ollama_client, ServiceClientWrapper)
@@ -441,10 +464,7 @@ def test_create_service_specific_default_clients(monkeypatch):
     assert ollama_client.client is fake_ollama_client
 
 
-def test_service_factories_preserve_runtime_defaults_not_accepted_by_sdk_constructors(monkeypatch):
-    monkeypatch.setattr("docmesh_py_core.factories.Minio", Mock(return_value=Mock()))
-    monkeypatch.setattr("docmesh_py_core.factories.MilvusClient", Mock(return_value=Mock()))
-    monkeypatch.setattr("docmesh_py_core.factories.OllamaClient", Mock(return_value=Mock()))
+def test_service_factories_preserve_runtime_defaults_not_accepted_by_sdk_constructors():
     settings = _settings()
     settings.minio.bucket = "documents"
     settings.minio.request_timeout_seconds = 17
@@ -457,9 +477,9 @@ def test_service_factories_preserve_runtime_defaults_not_accepted_by_sdk_constru
     settings.ollama.embedding_model = "embedding"
     settings.ollama.max_retries = 6
 
-    minio = create_minio_client(settings.minio)
-    milvus = create_milvus_client(settings.milvus)
-    ollama = create_ollama_client(settings.ollama)
+    minio = create_minio_client(settings.minio, client_factory=Mock(return_value=Mock()))
+    milvus = create_milvus_client(settings.milvus, client_factory=Mock(return_value=Mock()))
+    ollama = create_ollama_client(settings.ollama, client_factory=Mock(return_value=Mock()))
 
     assert minio.runtime_defaults == MinioRuntimeDefaults(bucket="documents", request_timeout_seconds=17, max_retries=4)
     assert milvus.runtime_defaults == MilvusRuntimeDefaults(collection="chunks", connect_timeout_seconds=8, max_retries=5, secure=True)
