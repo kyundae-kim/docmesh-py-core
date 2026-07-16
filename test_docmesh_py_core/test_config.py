@@ -31,6 +31,7 @@ from docmesh_py_core.config import (
     validate_service_requirements,
     validate_runtime_security,
 )
+from docmesh_py_core.runtime_plan import RuntimePlan, Service
 from docmesh_py_core.security import mask_sensitive_value
 from test_docmesh_py_core.conftest import apply_docmesh_env, keycloak_integration_token_is_configured
 
@@ -193,8 +194,10 @@ def test_diagnose_services_reports_complete_partial_and_selected_services_withou
             "POSTGRES_HOST": "db.example.com",
             "POSTGRES_PASSWORD": "super-secret",
         },
-        services={"postgres", "sqlite"},
-        one_of=({"postgres", "sqlite"},),
+        plan=RuntimePlan(
+            services=(Service.POSTGRES, Service.SQLITE),
+            one_of=((Service.POSTGRES, Service.SQLITE),),
+        ),
     )
 
     assert diagnosis.ok is False
@@ -214,8 +217,10 @@ def test_diagnose_services_strict_mode_reports_ambiguous_alternative_selection()
             "POSTGRES_DSN": "postgresql://user:secret@db.example.com/app",
             "SQLITE_PATH": ":memory:",
         },
-        services={"postgres", "sqlite"},
-        one_of=({"postgres", "sqlite"},),
+        plan=RuntimePlan(
+            services=(Service.POSTGRES, Service.SQLITE),
+            one_of=((Service.POSTGRES, Service.SQLITE),),
+        ),
         selection_mode="strict",
     )
 

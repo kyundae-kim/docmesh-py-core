@@ -2,6 +2,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 import inspect
+import warnings
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Generic, Protocol, TypeVar, runtime_checkable
@@ -563,7 +564,7 @@ async def assemble_service_runtime(
     healthcheck_timeout_seconds: float | None = None,
     overall_healthcheck_timeout_seconds: float | None = None,
 ) -> ServiceRuntime:
-    """Assemble and own selected clients using a typed plan or legacy arguments."""
+    """Assemble selected clients; legacy selection arguments are deprecated."""
     if plan is not None and (
         services is not None
         or required is not None
@@ -577,6 +578,13 @@ async def assemble_service_runtime(
             'Runtime plan cannot be combined with legacy selection or health arguments',
             reason_code='mixed_runtime_plan_arguments',
             remediation='Pass plan or legacy arguments, not both',
+        )
+    if plan is None:
+        warnings.warn(
+            'Legacy assemble_service_runtime() arguments are deprecated and will '
+            'be removed in a future release; pass a RuntimePlan via plan= instead',
+            DeprecationWarning,
+            stacklevel=2,
         )
     resolved_plan = plan or RuntimePlan.from_legacy(
         services=services,

@@ -35,6 +35,7 @@ from docmesh_py_core.factories import (
     create_postgres_client,
     create_sqlite_client,
 )
+from docmesh_py_core.runtime_plan import HealthcheckPolicy, RuntimePlan, Service
 from test_docmesh_py_core.conftest import apply_docmesh_env
 
 
@@ -541,9 +542,10 @@ async def test_assemble_service_runtime_supports_nats_and_async_context_cleanup(
 
     async with await assemble_service_runtime(
         {"SQLITE_PATH": ":memory:", "NATS_SERVERS": "nats://n1:4222"},
-        services={"sqlite", "nats"},
-        required={"sqlite", "nats"},
-        check_on_startup=True,
+        plan=RuntimePlan(
+            services=(Service.SQLITE.required(), Service.NATS.required()),
+            healthcheck=HealthcheckPolicy(on_startup=True),
+        ),
     ) as runtime:
         assert isinstance(runtime, ServiceRuntime)
         assert runtime.require("sqlite") is sqlite_wrapper
@@ -563,7 +565,7 @@ async def test_assemble_service_runtime_rolls_back_when_factory_creation_fails(m
     with pytest.raises(RuntimeError, match="creation failed"):
         await assemble_service_runtime(
             {"SQLITE_PATH": ":memory:", "NATS_SERVERS": "nats://n1:4222"},
-            services={"sqlite", "nats"},
+            plan=RuntimePlan(services=(Service.SQLITE, Service.NATS)),
         )
 
     sqlite_wrapper.client.close.assert_called_once_with()

@@ -111,21 +111,25 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from docmesh_py_core import assemble_service_runtime
+from docmesh_py_core import HealthcheckPolicy, RuntimePlan, Service, assemble_service_runtime
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    plan = RuntimePlan(
+        services=(Service.SQLITE.required(), Service.NATS.required()),
+        healthcheck=HealthcheckPolicy(
+            on_startup=True,
+            parallel=True,
+            timeout_seconds=5,
+        ),
+    )
     runtime = await assemble_service_runtime(
         {
             "SQLITE_PATH": ":memory:",
             "NATS_SERVERS": "nats://localhost:4222",
         },
-        services={"sqlite", "nats"},
-        required={"sqlite", "nats"},
-        check_on_startup=True,
-        parallel_healthchecks=True,
-        healthcheck_timeout_seconds=5,
+        plan=plan,
     )
     async with runtime:
         app.state.services = runtime

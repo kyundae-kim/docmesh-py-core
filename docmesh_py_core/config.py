@@ -664,7 +664,7 @@ def diagnose_services(
     one_of: tuple[set[str], ...] = (),
     selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
 ) -> EnvironmentDiagnosis:
-    """Diagnose service configuration and policy without creating clients."""
+    """Diagnose configuration; legacy selection arguments are deprecated."""
     if selection_mode not in {'auto', 'explicit', 'strict'}:
         raise ConfigError(f'Unsupported selection mode: {selection_mode}')
 
@@ -683,6 +683,13 @@ def diagnose_services(
         services = {service.value for service in plan.selected_services}
         required = {service.value for service in plan.required_services}
         one_of = tuple({service.value for service in group} for group in plan.alternative_groups)
+    else:
+        warnings.warn(
+            'Legacy diagnose_services() arguments are deprecated and will be '
+            'removed in a future release; pass a RuntimePlan via plan= instead',
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
     candidate_services = _normalize_requested_services(services)
     diagnoses: dict[str, ServiceConfigurationDiagnosis] = {}
