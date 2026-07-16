@@ -220,6 +220,7 @@
 - Langfuse `auth_check()` 실제 수행
 - NATS connect + flush 실제 수행
 - `RuntimePlan` 기반 SQLite 조립·startup healthcheck·typed lookup 검증
+- `RuntimePlan` 기반 PostgreSQL/MinIO 조립·실서비스 healthcheck 검증
 - `RuntimePlan` 기반 SQLite/NATS 동기·비동기 병렬 healthcheck 검증
 
 ### 실행 환경 구성
