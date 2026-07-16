@@ -701,14 +701,13 @@ def test_keycloak_public_client_allows_missing_client_secret():
     assert settings.keycloak.client_secret is None
 
 
-def test_keycloak_password_grant_does_not_require_username_and_password_at_settings_load_time():
+def test_keycloak_defaults_to_password_grant_without_requiring_credentials_at_settings_load_time():
     settings = load_service_configs(
         {
             "KEYCLOAK_URL": "https://kc.example.com",
             "KEYCLOAK_REALM": "docmesh",
             "KEYCLOAK_CLIENT_ID": "backend",
             "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "KEYCLOAK_TOKEN_GRANT_TYPE": "password",
             "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
             "SQLITE_PATH": ":memory:",
             "MINIO_ENDPOINT": "minio.example.com:9000",

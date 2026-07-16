@@ -119,7 +119,7 @@
 
 | 환경변수 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `KEYCLOAK_TOKEN_GRANT_TYPE` | 아니요 | `client_credentials` | 토큰 grant type (`client_credentials`, `password`) |
+| `KEYCLOAK_TOKEN_GRANT_TYPE` | 아니요 | `password` | 토큰 grant type (`client_credentials`, `password`) |
 | `KEYCLOAK_TOKEN_SCOPE` | 아니요 | 없음 | 기본 scope |
 | `KEYCLOAK_TOKEN_USERNAME` | 아니요 | 없음 | password grant 기본 username; 함수 인자가 우선 |
 | `KEYCLOAK_TOKEN_PASSWORD` | 아니요 | 없음 | password grant 기본 password; 함수 인자가 우선 |
@@ -128,7 +128,7 @@
 
 - `fetch_access_token()` 함수 인자가 우선하며, 생략된 username/password는 `KEYCLOAK_TOKEN_USERNAME`, `KEYCLOAK_TOKEN_PASSWORD`에서 가져옵니다.
 - 두 입력 경로에도 자격증명이 모두 갖춰지지 않으면 구체적인 configuration error가 발생합니다.
-- `KEYCLOAK_TOKEN_GRANT_TYPE=password` 자체는 설정 로딩 시 허용되며, 이 단계에서 username/password를 강제하지 않습니다.
+- 기본 grant는 `password`입니다. `KEYCLOAK_TOKEN_GRANT_TYPE=password` 자체는 설정 로딩 시 허용되며, 이 단계에서 username/password를 강제하지 않습니다.
 
 #### 프로비저닝
 

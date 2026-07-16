@@ -50,7 +50,7 @@ print(token.token_type)
 ```python
 from docmesh_py_core import KeycloakAuthService, KeycloakConfig
 
-# 실행 전에 KEYCLOAK_TOKEN_GRANT_TYPE=password와 필요한 Keycloak 환경변수를 설정합니다.
+# KEYCLOAK_TOKEN_GRANT_TYPE=password가 기본값이며 필요한 Keycloak 환경변수를 설정합니다.
 keycloak = KeycloakConfig()
 
 auth = KeycloakAuthService(keycloak)

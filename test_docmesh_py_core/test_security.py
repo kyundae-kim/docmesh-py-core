@@ -30,6 +30,7 @@ def _settings() -> object:
             "KEYCLOAK_REALM": "docmesh",
             "KEYCLOAK_CLIENT_ID": "backend",
             "KEYCLOAK_CLIENT_SECRET": "client-secret",
+            "KEYCLOAK_TOKEN_GRANT_TYPE": "client_credentials",
             "KEYCLOAK_PROVISIONING_ENABLED": "true",
             "KEYCLOAK_ADMIN_CLIENT_SECRET": "admin-secret",
             "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",

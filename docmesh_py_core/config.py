@@ -208,7 +208,7 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
     client_secret: str | None = Field(default=None, repr=False)
     verify_ssl: bool = True
     audience: str | None = None
-    token_grant_type: str = 'client_credentials'
+    token_grant_type: str = 'password'
     token_scope: str | None = None
     token_username: str | None = None
     token_password: str | None = Field(default=None, repr=False)

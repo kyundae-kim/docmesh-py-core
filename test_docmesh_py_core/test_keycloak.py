@@ -36,6 +36,7 @@ def _config(*, audience: str | None = None):
         "KEYCLOAK_REALM": "docmesh",
         "KEYCLOAK_CLIENT_ID": "backend",
         "KEYCLOAK_CLIENT_SECRET": "client-secret",
+        "KEYCLOAK_TOKEN_GRANT_TYPE": "client_credentials",
         "KEYCLOAK_JWKS_CACHE_TTL_SECONDS": "5",
         "KEYCLOAK_PROVISIONING_ENABLED": "true",
         "KEYCLOAK_PROVISIONING_DRY_RUN": "false",
