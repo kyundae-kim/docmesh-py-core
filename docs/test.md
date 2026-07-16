@@ -219,6 +219,8 @@
 - Ollama `ps()` 실제 수행
 - Langfuse `auth_check()` 실제 수행
 - NATS connect + flush 실제 수행
+- `RuntimePlan` 기반 SQLite 조립·startup healthcheck·typed lookup 검증
+- `RuntimePlan` 기반 SQLite/NATS 동기·비동기 병렬 healthcheck 검증
 
 ### 실행 환경 구성
 
@@ -232,6 +234,7 @@
 uv run pytest -q -m "not integration"
 DOCMESH_ENV=integration uv run pytest -q -m integration
 DOCMESH_ENV=integration uv run pytest -q test_docmesh_py_core/test_integration_services.py
+DOCMESH_ENV=integration uv run pytest -q test_docmesh_py_core/test_runtime_plan_integration.py
 ```
 
 ---
