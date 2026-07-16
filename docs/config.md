@@ -61,6 +61,25 @@
 
 `DOCMESH_HEALTHCHECK_ENABLED`는 `check_on_startup`에 자동 연결되지 않습니다. 현재 구현에서는 `CommonConfig.healthcheck_enabled`에 로딩될 뿐이며, 소비 애플리케이션이 이 값을 읽어 `assemble_services()` 또는 `assemble_service_runtime()`의 `check_on_startup` 정책을 결정해야 합니다.
 
+### 공개 설정 API 추적
+
+환경변수 계약과 package root 공개 API의 관계는 다음과 같습니다. 각 이름의 반환값·예외·lifecycle 계약은 [API Reference](./api.md#공개-api-추적-인벤토리)를 기준으로 하고, 이 문서는 값의 출처와 validation 규칙만 정의합니다.
+
+| 공개 API | 이 문서에서 다루는 설정 책임 |
+| --- | --- |
+| `CommonConfig` | `DOCMESH_*` 공통 환경, production 판정, healthcheck 기본값 |
+| `KeycloakDiscoveryConfig`, `KeycloakConfig`, `KeycloakAuthService`, `KeycloakProvisioner` | Keycloak discovery/auth/token/provisioning 환경 |
+| `PostgresConfig`, `SqliteConfig`, `MinioConfig`, `MilvusConfig`, `OllamaConfig`, `LangfuseConfig`, `NatsConfig` | 각 서비스의 환경변수와 조건부 필수값 |
+| `ServiceConfigs`, `load_service_configs`, `load_available_service_configs` | 선택 로딩 및 엄격/available validation 경로 |
+| `ConfigIssue`, `ServiceConfigurationDiagnosis`, `EnvironmentDiagnosis`, `diagnose_services` | client 생성 전의 JSON-safe 진단 결과 |
+| `RuntimePlan`, `Service`, `ServiceSelection`, `HealthcheckPolicy` | 선택·required·one-of·startup health 정책 선언 |
+| `SERVICE_CATALOG`, `ServiceDescriptor`, `EnvironmentRequirement` | 지원 서비스와 secret-safe 환경 metadata 조회 |
+| `validate_service_requirements`, `require_minio_bucket`, `validate_runtime_security` | 조합, bucket, production TLS의 opt-in 검증 |
+| `MinioRuntimeDefaults`, `MilvusRuntimeDefaults`, `OllamaRuntimeDefaults` | config에는 있으나 SDK 생성자에 직접 전달되지 않는 typed 값 보존 |
+| `configure_logging` | `DOCMESH_LOG_LEVEL`을 읽는 별도 logging entrypoint |
+
+환경변수를 읽지 않는 공개 API(예: `ServiceClientWrapper`, `check_all_services`, 오류 타입, `retry_call`)는 이 문서에 중복하지 않고 [API Reference](./api.md#공개-api-추적-인벤토리)와 [Examples](./examples.md#11-공개-api-레시피-인덱스)에서 추적합니다.
+
 ## 2. 공통 환경변수
 
 | 환경변수 | 사용처 | 필수 | 기본값 | 설명 |

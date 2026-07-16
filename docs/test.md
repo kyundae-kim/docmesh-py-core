@@ -174,6 +174,7 @@
 - `test_docmesh_py_core/test_runtime_plan.py`
 - `test_docmesh_py_core/test_runtime_plan_integration.py`
 - `test_docmesh_py_core/test_public_api_contract.py`
+- `test_docmesh_py_core/test_public_api_documentation.py` (package-root `__all__`와 API/config/examples 추적 인덱스 동기화)
 
 ### 민감정보 마스킹 / 보안
 
@@ -291,6 +292,7 @@ test_docmesh_py_core/
 ├── test_observability.py
 ├── test_project_contract.py
 ├── test_public_api_contract.py
+├── test_public_api_documentation.py
 ├── test_runtime_plan.py
 ├── test_runtime_plan_integration.py
 ├── test_security.py

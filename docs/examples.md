@@ -479,3 +479,79 @@ def provision_keycloak(admin_client):
 ```
 
 `KEYCLOAK_PROVISIONING_DRY_RUN=true`이면 실제 Admin API 변경 없이 `planned`만 채웁니다. 선언에서 제거된 리소스는 자동 삭제하지 않습니다.
+
+## 11. 공개 API 레시피 인덱스
+
+이 문서는 실행 흐름 중심의 예제이며, package root의 모든 공개 API는 [API Reference의 추적 인벤토리](./api.md#공개-api-추적-인벤토리)에서 설정 문서와 함께 역추적할 수 있습니다. 아래 예제는 앞선 lifecycle recipe에 없는 고급·보조 공개 API의 최소 사용 형태를 제공합니다.
+
+### 사전 진단, catalog, MinIO bucket, production 보안
+
+```python
+from docmesh_py_core import (
+    SERVICE_CATALOG,
+    RuntimePlan,
+    Service,
+    diagnose_services,
+    load_service_configs,
+    require_minio_bucket,
+    validate_runtime_security,
+)
+
+env = {"SQLITE_PATH": ":memory:"}
+plan = RuntimePlan(services=(Service.SQLITE.required(),))
+diagnosis = diagnose_services(env, plan=plan)
+assert diagnosis.ok
+
+# catalog metadata는 실제 secret 값을 읽거나 노출하지 않습니다.
+sqlite_descriptor = SERVICE_CATALOG[Service.SQLITE]
+assert sqlite_descriptor.required_environment()[0].key == "SQLITE_PATH"
+
+configs = load_service_configs(env, services={"sqlite"})
+validate_runtime_security(configs.common)
+
+# MinIO를 제품 기능에서 실제로 사용할 때에만 opt-in 검증합니다.
+# bucket = require_minio_bucket(configs.require_minio())
+```
+
+### custom client, cleanup, 관측성 helper
+
+```python
+from docmesh_py_core import (
+    ServiceClientProtocol,
+    ServiceClientWrapper,
+    async_close_service_clients,
+    build_service_log_event,
+    close_service_clients,
+    mask_sensitive_value,
+    retry_call,
+)
+
+
+class InMemoryClient:
+    def close(self) -> None:
+        pass
+
+
+client = InMemoryClient()
+wrapper = ServiceClientWrapper(
+    client=client,
+    service_name="example",
+    healthcheck=lambda: True,
+)
+assert isinstance(wrapper, ServiceClientProtocol)
+assert wrapper.check() is True
+
+event = build_service_log_event(service="example", operation="check", outcome="ok")
+assert event["outcome"] == "ok"
+assert mask_sensitive_value("token=secret") == "token=***"
+assert retry_call(lambda: "ok", retry_on=(RuntimeError,), max_attempts=1) == "ok"
+
+close_service_clients([wrapper])
+# async context에서는: await async_close_service_clients([wrapper])
+```
+
+`ServiceContainerProtocol`은 기존 `ServiceBundle`과 `ServiceRuntime`을 소비자 코드에서 같은 최소 계약으로 다루기 위한 typing protocol입니다. `ServiceHandle`은 `ServiceRuntime.require()`가 반환하는 named lifecycle handle 계약입니다. 각각의 구체 lifecycle 사용은 [FastAPI 예시](#2-fastapi-startup--shutdown-예시)를 따르세요.
+
+### 오류 처리 규칙
+
+`ConfigError`, `HealthCheckError`, `ServiceCloseError`, `ServiceClientWrapperError` 및 Keycloak 오류(`KeycloakTokenError`, `KeycloakTokenConfigurationError`, `KeycloakTokenAuthenticationError`, `KeycloakTokenTemporaryError`, `TokenValidationError`)는 모두 [API Reference 오류 인벤토리](./api.md#오류-api)에서 발생 조건과 상위 타입을 확인합니다. 애플리케이션은 구체 오류를 처리해야 할 때만 catch하고, `DocMeshError`의 `service`, `reason_code`, `remediation`을 안전한 사용자/운영자 메시지에 사용하세요.

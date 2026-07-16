@@ -102,6 +102,115 @@ from docmesh_py_core import (
 
 `docmesh_py_core.config`와 `docmesh_py_core.factories`는 기존 import 경로를 보존하기 위한 호환 facade입니다. 신규 코드는 package root의 공개 API와 권장 assembly API를 사용하세요. facade 경로의 제거 일정은 없으며, 제거가 필요하면 별도 deprecation 주기와 major-version 변경으로 공지합니다.
 
+### 공개 API 추적 인벤토리
+
+아래 표는 package root의 `__all__` 83개 항목을 빠짐없이 추적하는 인덱스입니다. **설정** 열은 해당 API를 사용하기 전에 확인할 환경변수 계약, **예제** 열은 복사·응용 가능한 사용 경로를 가리킵니다. `—`는 환경변수나 독립 실행 예제가 필요 없는 타입/오류 계약입니다.
+
+#### 설정·진단·계획 타입
+
+| 공개 API | 계약 / 이 문서의 상세 위치 | 설정 | 예제 |
+| --- | --- | --- | --- |
+| `CommonConfig` | 공통 환경 설정 모델; [Service config API](#3-service-config-api) | [공통 환경변수](./config.md#2-공통-환경변수) | [직접 config](./examples.md#11-필요-시-서비스별-config-class를-직접-쓰는-예시) |
+| `KeycloakDiscoveryConfig` | Keycloak URL·realm discovery 설정 | [Keycloak](./config.md#31-keycloak-discovery--auth) | [Keycloak recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `KeycloakConfig` | Keycloak auth/JWT/provisioning 설정 | [Keycloak](./config.md#31-keycloak-discovery--auth) | [JWT 및 provisioning](./examples.md#9-jwt-검증-및-사용자-정보-추출) |
+| `PostgresConfig` | PostgreSQL 연결 설정 | [PostgreSQL](./config.md#32-postgresql) | [PostgreSQL recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `SqliteConfig` | SQLite 연결 설정 | [SQLite](./config.md#33-sqlite) | [SQLite 로컬 개발](./examples.md#5-sqlite-로컬-개발-예시) |
+| `MinioConfig` | MinIO 연결 설정 | [MinIO](./config.md#34-minio) | [MinIO recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `MilvusConfig` | Milvus 연결 설정 | [Milvus](./config.md#35-milvus) | [Milvus recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `OllamaConfig` | Ollama 연결 설정 | [Ollama](./config.md#36-ollama) | [Ollama recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `LangfuseConfig` | Langfuse 활성화·연결 설정 | [Langfuse](./config.md#37-langfuse) | [Langfuse recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `NatsConfig` | NATS 연결·인증 설정 | [NATS](./config.md#38-nats) | [NATS](./examples.md#6-nats-사용-예시) |
+| `ServiceConfigs` | 선택적으로 로드된 config 묶음; `require_*()` 제공 | [설정 로딩 원칙](./config.md#1-공통-원칙) | [선택 로딩](./examples.md#3-필요한-서비스만-선택-로딩하는-예시) |
+| `ConfigIssue` | 구조화된 환경변수 검증 문제 | [트러블슈팅](./config.md#6-자주-실패하는-설정-패턴--트러블슈팅) | [사전 진단](./examples.md#11-공개-api-레시피-인덱스) |
+| `ServiceConfigurationDiagnosis` | 서비스 하나의 `absent`/`complete`/`partial`/`invalid` 진단 | [사전 설정 진단](./config.md#사전-설정-진단과-서비스-선택) | [사전 진단](./examples.md#11-공개-api-레시피-인덱스) |
+| `EnvironmentDiagnosis` | 전체 환경 진단과 JSON-safe `to_dict()` | [사전 설정 진단](./config.md#사전-설정-진단과-서비스-선택) | [사전 진단](./examples.md#11-공개-api-레시피-인덱스) |
+| `Service` | 지원 서비스의 typed enum; `required()`/`optional()`/`parse()` | [최소 구성](./config.md#4-최소-구성-가이드) | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `ServiceSelection` | `Service`와 readiness 필수 여부의 immutable 묶음 | [설정 진단](./config.md#사전-설정-진단과-서비스-선택) | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `HealthcheckPolicy` | startup·병렬·개별/전체 timeout 정책 | [공통 원칙](./config.md#1-공통-원칙) | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `RuntimePlan` | typed 서비스 선택, one-of, health 정책 선언 | [사전 설정 진단](./config.md#사전-설정-진단과-서비스-선택) | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `EnvironmentRequirement` | secret을 노출하지 않는 필수 환경변수 metadata | [최소 구성](./config.md#4-최소-구성-가이드) | [catalog 조회](./examples.md#11-공개-api-레시피-인덱스) |
+| `ServiceDescriptor` | 서비스 key·config·factory·환경 metadata | [설정값 적용 단계](./config.md#설정값-적용-단계) | [catalog 조회](./examples.md#11-공개-api-레시피-인덱스) |
+| `SERVICE_CATALOG` | 불변 `Service` → `ServiceDescriptor` mapping | [서비스별 설정](./config.md#3-서비스별-설정) | [catalog 조회](./examples.md#11-공개-api-레시피-인덱스) |
+
+#### Lifecycle·factory·health API
+
+| 공개 API | 계약 / 이 문서의 상세 위치 | 설정 | 예제 |
+| --- | --- | --- | --- |
+| `ServiceClientProtocol` | runtime-checkable `check()`/`close()` protocol | — | [custom client hook](./examples.md#11-공개-api-레시피-인덱스) |
+| `ServiceHandle` | 이름이 있는 공통 lifecycle handle protocol | — | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `ServiceContainerProtocol` | sync/async container 공통 consumer contract | — | [FastAPI lifecycle](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `ServiceClientWrapper` | SDK client의 `check()`/`close()` wrapper; [공통 wrapper](#serviceclientwrapper) | 서비스별 설정 | [서비스별 recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `NatsConnectionBuilder` | lazy NATS connection 및 임시 healthcheck builder | [NATS](./config.md#38-nats) | [NATS](./examples.md#6-nats-사용-예시) |
+| `MinioRuntimeDefaults` | MinIO bucket/timeout/retry 보존값 | [MinIO](./config.md#34-minio) | [서비스별 recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `MilvusRuntimeDefaults` | Milvus collection/timeout/retry/TLS 보존값 | [Milvus](./config.md#35-milvus) | [서비스별 recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `OllamaRuntimeDefaults` | Ollama model/retry 보존값 | [Ollama](./config.md#36-ollama) | [서비스별 recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `ServiceBundle` | 문자열 key 동기 lifecycle container | 서비스별 설정 | [동기 assembly](./examples.md#1-권장-가장-작은-assembly-성공-예제) |
+| `ServiceRuntime` | `Service` key 비동기 lifecycle container | 서비스별 설정 | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `assemble_services` | 동기 config→factory→health orchestration | [공통 원칙](./config.md#1-공통-원칙) | [동기 assembly](./examples.md#1-권장-가장-작은-assembly-성공-예제) |
+| `assemble_service_runtime` | typed async config→factory→health orchestration | [사전 설정 진단](./config.md#사전-설정-진단과-서비스-선택) | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `create_keycloak_client` | `KeycloakAuthService` wrapper factory | [Keycloak](./config.md#31-keycloak-discovery--auth) | [Keycloak recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_postgres_client` | SQLAlchemy PostgreSQL wrapper factory | [PostgreSQL](./config.md#32-postgresql) | [PostgreSQL recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_sqlite_client` | SQLAlchemy SQLite wrapper factory | [SQLite](./config.md#33-sqlite) | [SQLite recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_minio_client` | MinIO wrapper factory | [MinIO](./config.md#34-minio) | [MinIO recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_milvus_client` | Milvus wrapper factory | [Milvus](./config.md#35-milvus) | [Milvus recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_ollama_client` | Ollama wrapper factory | [Ollama](./config.md#36-ollama) | [Ollama recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_langfuse_client` | Langfuse wrapper factory 또는 비활성 시 `None` | [Langfuse](./config.md#37-langfuse) | [Langfuse recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `create_nats_client` | `NatsConnectionBuilder` factory | [NATS](./config.md#38-nats) | [NATS](./examples.md#6-nats-사용-예시) |
+| `close_service_clients` | 동기 best-effort close와 실패 집계 | — | [cleanup helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `async_close_service_clients` | sync/async close와 실패 집계 | — | [cleanup helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `check_all_services` | 동기 서비스 health aggregation | — | [health endpoint](./examples.md#4-health-endpoint-구성-예시) |
+| `async_check_all_services` | sync/async health aggregation 및 timeout | — | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `HealthCheckResult` | aggregate health 결과와 `to_dict()` | — | [health endpoint](./examples.md#4-health-endpoint-구성-예시) |
+| `ServiceHealthStatus` | 서비스별 health 상태와 latency/error | — | [health endpoint](./examples.md#4-health-endpoint-구성-예시) |
+
+#### 설정 helper·Keycloak·관측성 API
+
+| 공개 API | 계약 / 이 문서의 상세 위치 | 설정 | 예제 |
+| --- | --- | --- | --- |
+| `load_service_configs` | 선택한 서비스의 환경 설정을 엄격히 로드 | [공통 원칙](./config.md#1-공통-원칙) | [선택 로딩](./examples.md#3-필요한-서비스만-선택-로딩하는-예시) |
+| `load_available_service_configs` | 존재하는 후보 설정만 로드하고 부분 설정은 실패 | [공통 원칙](./config.md#1-공통-원칙) | [대안 storage](./examples.md#31-postgresql-또는-sqlite-중-하나-조립하기) |
+| `diagnose_services` | client 생성 전 환경/선택 정책 진단 | [사전 설정 진단](./config.md#사전-설정-진단과-서비스-선택) | [사전 진단](./examples.md#11-공개-api-레시피-인덱스) |
+| `validate_service_requirements` | required/one-of config 조합 검증 | [공통 원칙](./config.md#1-공통-원칙) | [대안 storage](./examples.md#31-postgresql-또는-sqlite-중-하나-조립하기) |
+| `require_minio_bucket` | bucket 사용 제품의 opt-in bucket 검증 | [MinIO](./config.md#34-minio) | [MinIO bucket](./examples.md#11-공개-api-레시피-인덱스) |
+| `validate_runtime_security` | production TLS 보안 제약 검증 | [보안 운영](./config.md#5-보안-운영-가이드) | [security validation](./examples.md#11-공개-api-레시피-인덱스) |
+| `KeycloakAuthService` | 토큰 획득/JWT 검증 service | [Keycloak](./config.md#31-keycloak-discovery--auth) | [JWT](./examples.md#9-jwt-검증-및-사용자-정보-추출) |
+| `AccessTokenResult` | access/refresh token 결과 데이터 | [토큰 획득](./config.md#토큰-획득) | [password grant](./examples.md#12-password-grant-예시) |
+| `AuthenticatedUser` | 검증한 JWT 사용자/role/claims 데이터 | [Keycloak](./config.md#31-keycloak-discovery--auth) | [JWT](./examples.md#9-jwt-검증-및-사용자-정보-추출) |
+| `KeycloakProvisioner` | 주입한 admin client로 realm/client/role 조립 | [프로비저닝](./config.md#프로비저닝) | [Keycloak provisioning](./examples.md#10-keycloak-프로비저닝) |
+| `ProvisioningResult` | created/updated/unchanged/failed/planned 결과 | [프로비저닝](./config.md#프로비저닝) | [Keycloak provisioning](./examples.md#10-keycloak-프로비저닝) |
+| `configure_logging` | root logger 구성 | [로깅 규칙](./config.md#로깅-규칙) | [로깅](./examples.md#8-로깅-설정-예시) |
+| `build_service_log_event` | 민감값을 마스킹한 구조화 이벤트 생성 | [보안 운영](./config.md#5-보안-운영-가이드) | [관측성 helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `mask_sensitive_value` | secret/token/DSN 마스킹 | [보안 운영](./config.md#5-보안-운영-가이드) | [관측성 helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `retry_call` | 동기 operation의 지수 backoff 재시도 | — | [관측성 helper](./examples.md#11-공개-api-레시피-인덱스) |
+
+#### 오류 API
+
+모든 오류는 `DocMeshError` 계열의 `service`, `reason_code`, `remediation` 계약과 아래 [오류 taxonomy](#안정적인-오류-taxonomy)를 따릅니다. `KeycloakToken*`과 `TokenValidationError`는 Keycloak service가 발생시키는 구체 오류입니다.
+
+| 공개 API | 발생 지점 | 설정 / 예제 |
+| --- | --- | --- |
+| `DocMeshError` | 공통 구조화 오류 기반 타입 | [트러블슈팅](./config.md#6-자주-실패하는-설정-패턴--트러블슈팅) |
+| `ConfigurationError` | 설정·계획 오류 기반 타입 | [트러블슈팅](./config.md#6-자주-실패하는-설정-패턴--트러블슈팅) |
+| `ConfigError` | 환경 설정 로딩/조합 오류; `issues` 제공 | [트러블슈팅](./config.md#6-자주-실패하는-설정-패턴--트러블슈팅) |
+| `InvalidRuntimePlanError` | 빈/중복/불일치 runtime plan | [사전 설정 진단](./config.md#사전-설정-진단과-서비스-선택) |
+| `UnknownServiceError` | 미지원 서비스 이름 | [공통 원칙](./config.md#1-공통-원칙) |
+| `ServiceLookupError` | runtime 조회 오류 기반 타입 | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `ServiceNotSelectedError` | `ServiceRuntime.require()`에서 미선택 서비스 | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `ServiceNotInitializedError` | 선택했지만 client가 없는 서비스 | [async runtime](./examples.md#2-fastapi-startup--shutdown-예시) |
+| `ServiceUnavailableError` | 가용성 오류 기반 타입 | [health endpoint](./examples.md#4-health-endpoint-구성-예시) |
+| `StartupCheckError` | startup healthcheck 오류 기반 타입 | [health endpoint](./examples.md#4-health-endpoint-구성-예시) |
+| `HealthCheckError` | required healthcheck 실패; result/failures 제공 | [health endpoint](./examples.md#4-health-endpoint-구성-예시) |
+| `ServiceClientError` | service client operation의 secret-safe 오류 | [서비스별 recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `ServiceClientWrapperError` | wrapper healthcheck 오류 | [서비스별 recipe](./examples.md#7-서비스별-최소-config--check--close-recipe) |
+| `ShutdownError` | 종료 오류 기반 타입 | [cleanup helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `ServiceCloseFailure` | best-effort cleanup 중 하나의 실패 | [cleanup helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `ServiceCloseError` | cleanup 후 전체 실패 집계 | [cleanup helper](./examples.md#11-공개-api-레시피-인덱스) |
+| `KeycloakTokenError` | 잘못된 Keycloak token 응답 | [토큰 획득](./config.md#토큰-획득) |
+| `KeycloakTokenConfigurationError` | token grant 자격증명 누락 | [password grant](./examples.md#12-password-grant-예시) |
+| `KeycloakTokenAuthenticationError` | token endpoint 400/401/403 | [토큰 획득](./config.md#토큰-획득) |
+| `KeycloakTokenTemporaryError` | 408/429/5xx 일시 오류 및 재시도 | [토큰 획득](./config.md#토큰-획득) |
+| `TokenValidationError` | JWT 형식/서명/claim 검증 실패 | [JWT](./examples.md#9-jwt-검증-및-사용자-정보-추출) |
+
 ### 공개 결과 및 오류 데이터 구조
 
 #### `AccessTokenResult`
