@@ -80,7 +80,11 @@ from docmesh_py_core import (
 async def lifespan(app: FastAPI):
     bundle = assemble_services(
         {
-            "POSTGRES_DSN": "postgresql+psycopg://user:password@localhost/docmesh",
+            "POSTGRES_HOST": "localhost",
+            "POSTGRES_PORT": "5432",
+            "POSTGRES_DB": "docmesh",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "access-key",
             "MINIO_SECRET_KEY": "secret-key",

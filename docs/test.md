@@ -70,7 +70,7 @@
 대표 시나리오:
 
 - `KEYCLOAK_URL` 누락 시 설정 오류 발생
-- `POSTGRES_DSN`이 있으면 host/user/password 조합보다 우선
+- PostgreSQL DSN과 개별 연결 필드의 혼용 거부 및 deprecated DSN 경고
 - `LANGFUSE_ENABLED=false`일 때 Langfuse key 미입력 허용
 - `NATS_USER/NATS_PASSWORD`, `NATS_TOKEN`, `NATS_CREDS_FILE` 동시 설정 시 오류
 - `KEYCLOAK_TOKEN_GRANT_TYPE=password`는 설정 로딩 시 허용되며, 실제 호출에서 함수 인자 username/password가 필요

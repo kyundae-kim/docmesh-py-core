@@ -94,7 +94,7 @@ result = provisioner.provision()
 - bool / 정수형 파싱 및 범위 검증
 - 조건부 필수값 + 상호 배타 조건 검증
 - `LANGFUSE_ENABLED=false` 시 Langfuse key 미입력 허용
-- `POSTGRES_DSN` 우선 적용
+- PostgreSQL DSN/개별 연결 필드 혼용 거부와 deprecated DSN 경고
 - SQLite `:memory:` / 상대경로 / 잘못된 상위 디렉터리 검증
 
 ### 서비스 팩토리

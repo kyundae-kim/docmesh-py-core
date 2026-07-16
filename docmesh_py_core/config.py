@@ -297,6 +297,22 @@ class PostgresConfig(DocmeshBaseSettings):
     @log_function_boundary()
     def validate_connection_shape(self) -> 'PostgresConfig':
         if self.dsn:
+            individual_fields = {'host', 'port', 'db', 'user', 'password'}
+            configured_individual_fields = {
+                field_name
+                for field_name in self.model_fields_set.intersection(individual_fields)
+                if getattr(self, field_name) is not None
+            }
+            if configured_individual_fields:
+                raise ValueError(
+                    'POSTGRES_DSN cannot be combined with individual PostgreSQL connection fields'
+                )
+            warnings.warn(
+                'POSTGRES_DSN is deprecated; use POSTGRES_HOST, POSTGRES_PORT, '
+                'POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD instead',
+                DeprecationWarning,
+                stacklevel=2,
+            )
             return self
         required_fields = {self.env_key('host'): self.host, self.env_key('db'): self.db, self.env_key('user'): self.user, self.env_key('password'): self.password}
         missing = [name for name, value in required_fields.items() if value is None]

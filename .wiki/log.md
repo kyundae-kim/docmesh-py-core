@@ -5,6 +5,16 @@
 > Actions: ingest, update, query, lint, create, archive, delete
 > 500개 항목 초과 시 `log-YYYY.md`로 회전 후 새로 시작.
 
+## [2026-07-17] update | PostgreSQL DSN deprecation
+
+- `POSTGRES_DSN`과 개별 연결 필드의 혼용 금지 계약 반영
+- 신규 설정·예제는 `POSTGRES_HOST`/`PORT`/`DB`/`USER`/`PASSWORD` 방식으로 통일
+- 업데이트 파일:
+  - `concepts/settings-system.md`
+  - `concepts/test-strategy.md`
+  - `entities/postgres.md`
+- 유지 확인: `index.md` 페이지 수 변화 없음
+
 ## [2026-06-19] ingest | docs/sdk.md
 
 - `raw/project-docs/sdk.md`는 living doc 심볼릭 링크로 최신 본문을 그대로 참조

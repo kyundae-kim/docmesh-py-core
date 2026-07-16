@@ -41,7 +41,6 @@ def test_env_example_documents_all_expected_variables_without_real_secrets():
         "KEYCLOAK_CLIENT_WEB_ORIGINS=",
         "KEYCLOAK_REALM_ROLES=",
         "KEYCLOAK_CLIENT_ROLES=",
-        "POSTGRES_DSN=",
         "POSTGRES_HOST=",
         "POSTGRES_PORT=",
         "POSTGRES_DB=",

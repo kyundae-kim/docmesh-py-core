@@ -28,7 +28,6 @@ def _config(*, dry_run: bool = False):
             "KEYCLOAK_PROVISIONING_ENABLED": "true",
             "KEYCLOAK_PROVISIONING_DRY_RUN": "true" if dry_run else "false",
             "KEYCLOAK_ADMIN_CLIENT_SECRET": "admin-secret",
-            "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
             "MINIO_SECRET_KEY": "minio-secret",

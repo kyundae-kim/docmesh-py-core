@@ -214,7 +214,10 @@ def test_diagnose_services_reports_complete_partial_and_selected_services_withou
 def test_diagnose_services_strict_mode_reports_ambiguous_alternative_selection():
     diagnosis = diagnose_services(
         {
-            "POSTGRES_DSN": "postgresql://user:secret@db.example.com/app",
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "app",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
             "SQLITE_PATH": ":memory:",
         },
         plan=RuntimePlan(
@@ -347,11 +350,47 @@ def test_postgres_config_raises_when_required_env_is_missing():
     assert "POSTGRES_HOST" in str(exc_info.value)
 
 
-def test_direct_postgres_config_construction_reads_process_environment():
-    config = build_postgres_config({"POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app"})
+def test_direct_postgres_config_warns_when_loading_deprecated_dsn():
+    with pytest.warns(DeprecationWarning, match="POSTGRES_DSN is deprecated; use POSTGRES_HOST"):
+        config = build_postgres_config({"POSTGRES_DSN": "postgresql://legacy:***@db.example.com:5432/app"})
 
-    assert config.dsn == "postgresql://user:***@db.example.com:5432/app"
+    assert config.dsn == "postgresql://legacy:***@db.example.com:5432/app"
     assert config.port == 5432
+
+
+def test_postgres_config_allows_deprecated_dsn_with_blank_individual_fields():
+    with pytest.warns(DeprecationWarning):
+        config = build_postgres_config(
+            {
+                "POSTGRES_DSN": "postgresql://legacy:password@db.example.com:5432/app",
+                "POSTGRES_HOST": "",
+                "POSTGRES_DB": "",
+                "POSTGRES_USER": "",
+                "POSTGRES_PASSWORD": "",
+            }
+        )
+
+    assert config.host is None
+
+
+@pytest.mark.parametrize(
+    ("env_key", "value"),
+    [
+        ("POSTGRES_HOST", "db.example.com"),
+        ("POSTGRES_PORT", "5433"),
+        ("POSTGRES_DB", "other"),
+        ("POSTGRES_USER", "other-user"),
+        ("POSTGRES_PASSWORD", "other-password"),
+    ],
+)
+def test_postgres_config_rejects_dsn_combined_with_individual_connection_fields(env_key: str, value: str):
+    with pytest.raises(ValidationError, match="POSTGRES_DSN cannot be combined with individual PostgreSQL connection fields"):
+        build_postgres_config(
+            {
+                "POSTGRES_DSN": "postgresql://conflict:password@db.example.com:5432/app",
+                env_key: value,
+            }
+        )
 
 
 def test_sqlite_config_raises_when_required_env_is_missing():
@@ -547,7 +586,10 @@ def test_load_settings_parses_required_services_and_defaults():
             "KEYCLOAK_REALM": "docmesh",
             "KEYCLOAK_CLIENT_ID": "backend",
             "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "app",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
             "SQLITE_PATH": ":memory:",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
@@ -585,7 +627,10 @@ def test_load_settings_rejects_blank_required_values():
                 "KEYCLOAK_REALM": "docmesh",
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+                "POSTGRES_DB": "app",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
@@ -611,7 +656,10 @@ def test_load_settings_rejects_invalid_booleans_and_ranges():
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
                 "KEYCLOAK_VERIFY_SSL": "sometimes",
-                "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+                "POSTGRES_DB": "app",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
@@ -634,7 +682,10 @@ def test_load_settings_rejects_invalid_booleans_and_ranges():
                 "KEYCLOAK_REALM": "docmesh",
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+                "POSTGRES_DB": "app",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "POSTGRES_POOL_SIZE": "0",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
@@ -659,7 +710,10 @@ def test_keycloak_confidential_client_requires_client_secret():
                 "KEYCLOAK_URL": "https://kc.example.com",
                 "KEYCLOAK_REALM": "docmesh",
                 "KEYCLOAK_CLIENT_ID": "backend",
-                "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "app",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
@@ -683,7 +737,10 @@ def test_keycloak_public_client_allows_missing_client_secret():
             "KEYCLOAK_REALM": "docmesh",
             "KEYCLOAK_CLIENT_ID": "backend",
             "KEYCLOAK_CLIENT_PUBLIC": "true",
-            "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "app",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
             "SQLITE_PATH": ":memory:",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
@@ -708,7 +765,10 @@ def test_keycloak_defaults_to_password_grant_without_requiring_credentials_at_se
             "KEYCLOAK_REALM": "docmesh",
             "KEYCLOAK_CLIENT_ID": "backend",
             "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "app",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
             "SQLITE_PATH": ":memory:",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
@@ -737,7 +797,10 @@ def test_keycloak_provisioning_requires_single_admin_auth_mode():
                 "KEYCLOAK_ADMIN_CLIENT_SECRET": "secret",
                 "KEYCLOAK_ADMIN_USERNAME": "admin",
                 "KEYCLOAK_ADMIN_PASSWORD": "password",
-                "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+                "POSTGRES_DB": "app",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
@@ -762,7 +825,10 @@ def test_langfuse_disabled_makes_credentials_optional():
             "KEYCLOAK_REALM": "docmesh",
             "KEYCLOAK_CLIENT_ID": "backend",
             "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_DB": "app",
+            "POSTGRES_USER": "user",
+            "POSTGRES_PASSWORD": "password",
             "SQLITE_PATH": ":memory:",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
@@ -925,7 +991,10 @@ def test_nats_allows_only_single_authentication_mode():
                 "KEYCLOAK_REALM": "docmesh",
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+                "POSTGRES_DB": "app",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
@@ -956,7 +1025,10 @@ def test_ssl_verification_cannot_be_disabled_in_production():
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
                 "KEYCLOAK_VERIFY_SSL": "false",
-                "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
+                "POSTGRES_HOST": "db.example.com",
+                "POSTGRES_DB": "app",
+                "POSTGRES_USER": "user",
+                "POSTGRES_PASSWORD": "password",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
@@ -1019,7 +1091,10 @@ def test_service_configs_is_thin_bundle_and_builds_from_environment(monkeypatch:
         "KEYCLOAK_REALM": "docmesh",
         "KEYCLOAK_CLIENT_ID": "backend",
         "KEYCLOAK_CLIENT_SECRET": "client-secret",
-        "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
+        "POSTGRES_HOST": "db.example.com",
+        "POSTGRES_DB": "app",
+        "POSTGRES_USER": "user",
+        "POSTGRES_PASSWORD": "password",
         "SQLITE_PATH": ":memory:",
         "MINIO_ENDPOINT": "minio.example.com:9000",
         "MINIO_ACCESS_KEY": "minio-access",
@@ -1038,7 +1113,11 @@ def test_service_configs_is_thin_bundle_and_builds_from_environment(monkeypatch:
 
     assert isinstance(settings, ServiceConfigs)
     assert settings.keycloak.url == "https://kc.example.com"
-    assert settings.postgres.dsn == "postgresql://user:***@db.example.com:5432/app"
+    postgres = settings.require_postgres()
+    assert postgres.host == "db.example.com"
+    assert postgres.db == "app"
+    assert postgres.user == "user"
+    assert postgres.password == "password"
     assert settings.nats.servers == ["nats://n1:4222", "nats://n2:4222"]
     assert settings.langfuse.environment == "development"
 

@@ -310,7 +310,8 @@ assert settings.sqlite is not None
 ### `create_postgres_client(config: PostgresConfig, *, engine_options=None, client_factory=None) -> ServiceClientWrapper[Engine]`
 
 - SQLAlchemy engine을 생성합니다.
-- `config.dsn`이 있으면 그 값을 사용하고, 없으면 host/db/user/password 조합으로 URL을 만듭니다.
+- `POSTGRES_DSN`은 deprecated이며 사용 시 `DeprecationWarning`이 발생합니다. 새 설정은 host/port/db/user/password 조합을 사용합니다.
+- 하위 호환용 DSN과 개별 연결 필드를 함께 설정하면 설정 오류가 발생합니다.
 - `check()` / `ping()`는 `SELECT 1`을 실행합니다.
 - `close()`는 내부 `dispose()`를 호출합니다.
 - `engine_options`는 SQLAlchemy `create_engine()` 옵션을 확장하며, 중첩된 `connect_args`는 기본 연결 옵션과 병합됩니다.

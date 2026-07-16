@@ -37,6 +37,21 @@ def test_test_guide_documents_uv_run_pytest_contract():
     assert 'DOCMESH_ENV=integration uv run pytest -q -m integration' in test_guide
 
 
+def test_postgres_documentation_and_examples_prefer_individual_connection_fields():
+    env_example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
+    api_reference = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_guide = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+    test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
+
+    assert "POSTGRES_DSN=" not in env_example
+    assert "POSTGRES_HOST=postgres.example.com" in env_example
+    assert "POSTGRES_DSN" not in examples
+    assert "POSTGRES_DSN" not in test_guide
+    assert "POSTGRES_DSN`은 deprecated" in api_reference
+    assert "POSTGRES_DSN`은 deprecated" in config_guide
+
+
 def test_test_guide_example_structure_has_dedicated_security_and_provisioning_files():
     security_test = PROJECT_ROOT / "test_docmesh_py_core" / "test_security.py"
     provisioning_test = PROJECT_ROOT / "test_docmesh_py_core" / "test_keycloak_provisioning.py"

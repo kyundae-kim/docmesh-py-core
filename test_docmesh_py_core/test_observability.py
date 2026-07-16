@@ -48,7 +48,6 @@ def _settings(*, max_retries: int = 3):
             "KEYCLOAK_CLIENT_SECRET": "client-secret",
             "KEYCLOAK_TOKEN_GRANT_TYPE": "client_credentials",
             "KEYCLOAK_MAX_RETRIES": str(max_retries),
-            "POSTGRES_DSN": "postgresql://user:***@db.example.com:5432/app",
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
             "MINIO_SECRET_KEY": "minio-secret",

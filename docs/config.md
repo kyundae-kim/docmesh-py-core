@@ -159,11 +159,11 @@
 
 ### 3.2 PostgreSQL
 
-`POSTGRES_DSN`이 있으면 개별 필드보다 우선합니다.
+`POSTGRES_DSN`은 deprecated이며 향후 릴리스에서 제거될 예정입니다. 새 설정은 개별 연결 필드를 사용합니다.
 
 | 환경변수 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `POSTGRES_DSN` | 조건부 | 없음 | PostgreSQL 연결 URI |
+| `POSTGRES_DSN` | deprecated | 없음 | 하위 호환용 PostgreSQL 연결 URI; 사용 시 `DeprecationWarning` 발생 |
 | `POSTGRES_HOST` | 조건부 | 없음 | 호스트 |
 | `POSTGRES_PORT` | 아니요 | `5432` | 포트 |
 | `POSTGRES_DB` | 조건부 | 없음 | 데이터베이스 이름 |
@@ -176,7 +176,8 @@
 
 규칙:
 
-- DSN을 쓰지 않으면 `host`, `db`, `user`, `password` 조합이 모두 필요합니다.
+- 새 설정은 `host`, `db`, `user`, `password` 조합을 모두 사용합니다. `port`의 기본값은 `5432`입니다.
+- 하위 호환용 DSN은 개별 연결 필드와 함께 설정할 수 없습니다. 혼용하면 설정 오류가 발생합니다.
 - 기본 헬스체크는 `SELECT 1`입니다.
 
 ### 3.3 SQLite
