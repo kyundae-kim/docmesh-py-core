@@ -288,6 +288,7 @@ def test_non_integration_test_modules_declare_documented_pytest_slices():
         'test_observability.py': 'pytestmark = [pytest.mark.unit]',
         'test_keycloak_provisioning.py': 'pytestmark = [pytest.mark.unit, pytest.mark.keycloak]',
         'test_project_contract.py': 'pytestmark = [pytest.mark.unit]',
+        'test_runtime_plan.py': 'pytestmark = [pytest.mark.unit]',
         'test_security.py': 'pytestmark = [pytest.mark.unit, pytest.mark.security, pytest.mark.keycloak]',
     }
 
@@ -331,6 +332,22 @@ def test_health_endpoint_example_returns_service_unavailable_with_full_result():
     assert "JSONResponse" in examples
     assert "status_code=503" in examples
     assert "exc.result.to_dict()" in examples
+
+
+def test_runtime_plan_catalog_and_service_recipes_are_documented():
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+
+    assert "v0.2.0 기준 주요 기능" in readme
+    assert "RuntimePlan" in readme
+    assert "ServiceDescriptor" in api_doc
+    assert "SERVICE_CATALOG" in api_doc
+    assert "production_placeholder" in config_doc
+    for service in ("Keycloak", "PostgreSQL", "SQLite", "MinIO", "Milvus", "Ollama", "Langfuse", "NATS"):
+        assert f"### {service}" in examples
+    assert "runtime.require(Service.SQLITE)" in examples
 
 
 def test_api_and_config_docs_describe_health_and_optional_nats_auth_precisely():

@@ -3,16 +3,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 import logging
 import re
+from types import MappingProxyType
 import warnings
 from typing import Annotated, Any, Literal, TypeVar
 from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from .errors import ConfigurationError
 from .function_logging import log_function_boundary
+from .runtime_plan import RuntimePlan, Service
 
 logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ConfigIssue:
+    """One secret-safe configuration issue with remediation metadata."""
+
     service: str
     env_key: str | None
     reason: str
@@ -22,6 +27,8 @@ class ConfigIssue:
 
 @dataclass(frozen=True)
 class ServiceConfigurationDiagnosis:
+    """Validation state and issues for one service configuration."""
+
     service: str
     state: Literal['absent', 'complete', 'partial', 'invalid']
     issues: tuple[ConfigIssue, ...] = ()
@@ -45,6 +52,8 @@ class ServiceConfigurationDiagnosis:
 
 @dataclass(frozen=True)
 class EnvironmentDiagnosis:
+    """Aggregated preflight result for a service selection policy."""
+
     services: Mapping[str, ServiceConfigurationDiagnosis]
     selected_services: frozenset[str]
     issues: tuple[ConfigIssue, ...] = ()
@@ -76,21 +85,32 @@ class EnvironmentDiagnosis:
         }
 
 
-class ConfigError(ValueError):
+class ConfigError(ConfigurationError):
+    """Structured configuration failure containing safe issue records."""
+
     def __init__(self, message: str, *, issues: tuple[ConfigIssue, ...] = ()):
-        super().__init__(message)
+        services = {issue.service for issue in issues}
+        service = next(iter(services)) if len(services) == 1 else None
+        reason_code = issues[0].error_type if len(issues) == 1 else "configuration_error"
+        remediation = issues[0].remediation if len(issues) == 1 else None
+        super().__init__(
+            message,
+            service=service,
+            reason_code=reason_code,
+            remediation=remediation,
+        )
         self.issues = issues
         self.errors = issues
-        services = {issue.service for issue in issues}
-        self.service = next(iter(services)) if len(services) == 1 else None
         self.env_keys = tuple(dict.fromkeys(
             issue.env_key for issue in issues if issue.env_key is not None
         ))
 CsvList = Annotated[list[str], NoDecode]
 SettingsT = TypeVar('SettingsT', bound='DocmeshBaseSettings')
-SUPPORTED_SERVICES = frozenset({'keycloak', 'postgres', 'sqlite', 'minio', 'milvus', 'ollama', 'langfuse', 'nats'})
+SUPPORTED_SERVICES = frozenset(service.value for service in Service)
 
 class DocmeshBaseSettings(BaseSettings):
+    """Base environment settings with shared parsing and env-key helpers."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False)
 
     @classmethod
@@ -136,6 +156,8 @@ class DocmeshBaseSettings(BaseSettings):
         raise ValueError('must be a comma-separated string')
 
 class CommonConfig(DocmeshBaseSettings):
+    """Common DocMesh environment and runtime security configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='DOCMESH_')
     env: str = 'development'
     healthcheck_enabled: bool = True
@@ -162,6 +184,8 @@ class CommonConfig(DocmeshBaseSettings):
         return self.env.lower() in self.production_aliases
 
 class KeycloakDiscoveryConfig(DocmeshBaseSettings):
+    """Minimal Keycloak issuer discovery configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
     url: str
     realm: str
@@ -177,6 +201,8 @@ class KeycloakDiscoveryConfig(DocmeshBaseSettings):
 
 
 class KeycloakConfig(KeycloakDiscoveryConfig):
+    """Keycloak authentication, token, and provisioning configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
     client_id: str
     client_secret: str | None = Field(default=None, repr=False)
@@ -253,6 +279,8 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
 
 
 class PostgresConfig(DocmeshBaseSettings):
+    """PostgreSQL connection and SQLAlchemy pool configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='POSTGRES_')
     dsn: str | None = None
     host: str | None = None
@@ -277,6 +305,8 @@ class PostgresConfig(DocmeshBaseSettings):
         return self
 
 class SqliteConfig(DocmeshBaseSettings):
+    """SQLite path, locking, readonly, and WAL configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='SQLITE_')
     path: str
     readonly: bool = False
@@ -297,6 +327,8 @@ class SqliteConfig(DocmeshBaseSettings):
         return self
 
 class MinioConfig(DocmeshBaseSettings):
+    """MinIO connection credentials and runtime defaults."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='MINIO_')
     endpoint: str
     access_key: str
@@ -323,6 +355,8 @@ class MinioConfig(DocmeshBaseSettings):
         return self
 
 class MilvusConfig(DocmeshBaseSettings):
+    """Milvus connection and collection runtime configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='MILVUS_')
     uri: str
     token: str | None = None
@@ -347,6 +381,8 @@ class MilvusConfig(DocmeshBaseSettings):
         return self
 
 class OllamaConfig(DocmeshBaseSettings):
+    """Ollama endpoint, model defaults, timeout, and retry configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='OLLAMA_')
     host: str
     generation_model: str | None = None
@@ -362,6 +398,8 @@ class OllamaConfig(DocmeshBaseSettings):
         return self
 
 class LangfuseConfig(DocmeshBaseSettings):
+    """Langfuse enablement, credentials, and tracing configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='LANGFUSE_')
     enabled: bool = True
     host: str | None = None
@@ -392,6 +430,8 @@ class LangfuseConfig(DocmeshBaseSettings):
         return self
 
 class NatsConfig(DocmeshBaseSettings):
+    """NATS servers, authentication mode, and reconnect configuration."""
+
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='NATS_')
     servers: CsvList = Field(default_factory=list)
     user: str | None = None
@@ -420,8 +460,22 @@ class NatsConfig(DocmeshBaseSettings):
             raise ValueError('NATS_USER and NATS_PASSWORD must be provided together')
         return self
 
+SERVICE_CONFIG_TYPES = MappingProxyType({
+    Service.KEYCLOAK: KeycloakConfig,
+    Service.POSTGRES: PostgresConfig,
+    Service.SQLITE: SqliteConfig,
+    Service.MINIO: MinioConfig,
+    Service.MILVUS: MilvusConfig,
+    Service.OLLAMA: OllamaConfig,
+    Service.LANGFUSE: LangfuseConfig,
+    Service.NATS: NatsConfig,
+})
+
+
 @dataclass
 class ServiceConfigs:
+    """Aggregate of common settings and optional service-specific configs."""
+
     common: CommonConfig
     keycloak: KeycloakConfig | None = None
     postgres: PostgresConfig | None = None
@@ -479,11 +533,10 @@ class ServiceConfigs:
 def _normalize_requested_services(services: set[str] | None) -> set[str]:
     if services is None:
         return set(SUPPORTED_SERVICES)
-    normalized = {service.lower() for service in services}
-    unknown = sorted(normalized.difference(SUPPORTED_SERVICES))
-    if unknown:
-        raise ConfigError(f'Unsupported services requested: {", ".join(unknown)}')
-    return normalized
+    try:
+        return {Service.parse(service).value for service in services}
+    except ConfigurationError as exc:
+        raise ConfigError(str(exc)) from exc
 
 @log_function_boundary()
 def _rewrite_validation_message(settings_cls: type[SettingsT], exc: ValidationError) -> str:
@@ -562,6 +615,7 @@ def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[st
 
 @log_function_boundary()
 def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> None:
+    """Reject transport-security settings that are unsafe in production."""
     if not common.is_production:
         return
     if ((keycloak is not None and (not keycloak.verify_ssl)) or (minio is not None and (not minio.secure)) or (milvus is not None and (not milvus.secure))):
@@ -569,6 +623,7 @@ def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig 
 
 @log_function_boundary()
 def load_service_configs(env: Mapping[str, str] | None=None, *, services: set[str] | None=None) -> ServiceConfigs:
+    """Load selected configs from a mapping or the process environment."""
     common = _load_settings(CommonConfig, env)
     logger.info(
         'runtime_security_mode',
@@ -590,20 +645,11 @@ def load_service_configs(env: Mapping[str, str] | None=None, *, services: set[st
 
 @log_function_boundary()
 def load_available_service_configs(env: Mapping[str, str], *, services: set[str] | None=None) -> ServiceConfigs:
+    """Load candidates whose service-specific environment prefix is present."""
     selected_services = _normalize_requested_services(services)
-    config_classes: dict[str, type[DocmeshBaseSettings]] = {
-        'keycloak': KeycloakConfig,
-        'postgres': PostgresConfig,
-        'sqlite': SqliteConfig,
-        'minio': MinioConfig,
-        'milvus': MilvusConfig,
-        'ollama': OllamaConfig,
-        'langfuse': LangfuseConfig,
-        'nats': NatsConfig,
-    }
     available_services = {
         service for service in selected_services
-        if _service_is_present(config_classes[service], env)
+        if _service_is_present(SERVICE_CONFIG_TYPES[Service.parse(service)], env)
     }
     return load_service_configs(env, services=available_services)
 
@@ -612,30 +658,38 @@ def load_available_service_configs(env: Mapping[str, str], *, services: set[str]
 def diagnose_services(
     env: Mapping[str, str],
     *,
+    plan: RuntimePlan | None = None,
     services: set[str] | None = None,
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
     selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
 ) -> EnvironmentDiagnosis:
+    """Diagnose service configuration and policy without creating clients."""
     if selection_mode not in {'auto', 'explicit', 'strict'}:
         raise ConfigError(f'Unsupported selection mode: {selection_mode}')
 
+    if plan is not None:
+        if services is not None or required is not None or one_of:
+            raise ConfigError(
+                'Runtime plan cannot be combined with legacy selection arguments',
+                issues=(ConfigIssue(
+                    service='services',
+                    env_key=None,
+                    reason='Runtime plan cannot be combined with legacy selection arguments',
+                    error_type='mixed_runtime_plan_arguments',
+                    remediation='Pass plan or services/required/one_of, not both',
+                ),),
+            )
+        services = {service.value for service in plan.selected_services}
+        required = {service.value for service in plan.required_services}
+        one_of = tuple({service.value for service in group} for group in plan.alternative_groups)
+
     candidate_services = _normalize_requested_services(services)
-    config_classes: dict[str, type[DocmeshBaseSettings]] = {
-        'keycloak': KeycloakConfig,
-        'postgres': PostgresConfig,
-        'sqlite': SqliteConfig,
-        'minio': MinioConfig,
-        'milvus': MilvusConfig,
-        'ollama': OllamaConfig,
-        'langfuse': LangfuseConfig,
-        'nats': NatsConfig,
-    }
     diagnoses: dict[str, ServiceConfigurationDiagnosis] = {}
     issues: list[ConfigIssue] = []
     selected_services: set[str] = set()
     for service in sorted(candidate_services):
-        settings_cls = config_classes[service]
+        settings_cls = SERVICE_CONFIG_TYPES[Service.parse(service)]
         if not _service_is_present(settings_cls, env):
             diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='absent')
             continue
@@ -689,11 +743,47 @@ def diagnose_services(
                 error_type='ambiguous_service_alternative',
                 remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
             ))
+    common = _load_settings(CommonConfig, env)
+    if common.is_production:
+        issues.extend(_production_placeholder_issues(env, selected_services))
+
     return EnvironmentDiagnosis(
         services=diagnoses,
         selected_services=frozenset(selected_services),
         issues=tuple(issues),
     )
+
+
+def _production_placeholder_issues(
+    env: Mapping[str, str],
+    selected_services: set[str],
+) -> tuple[ConfigIssue, ...]:
+    """Return secret-safe issues for placeholder values forbidden in production."""
+    normalized = {str(key).upper(): str(value).strip().lower() for key, value in env.items()}
+    placeholder_tokens = ('replace-me', 'changeme', 'change-me', 'placeholder')
+    secret_markers = ('PASSWORD', 'SECRET', 'TOKEN', 'ACCESS_KEY', 'PUBLIC_KEY')
+    endpoint_markers = ('URL', 'URI', 'HOST', 'ENDPOINT', 'SERVERS', 'DSN')
+    issues: list[ConfigIssue] = []
+    for key, value in normalized.items():
+        prefix = key.split('_', 1)[0].lower()
+        if prefix not in selected_services:
+            continue
+        is_secret_placeholder = any(marker in key for marker in secret_markers) and any(
+            token in value for token in placeholder_tokens
+        )
+        is_endpoint_placeholder = any(marker in key for marker in endpoint_markers) and (
+            'example.com' in value or 'localhost' in value or '127.0.0.1' in value
+        )
+        if not is_secret_placeholder and not is_endpoint_placeholder:
+            continue
+        issues.append(ConfigIssue(
+            service=prefix,
+            env_key=key,
+            reason='Placeholder configuration is not allowed in production',
+            error_type='production_placeholder',
+            remediation=f'Set {key} to a production value',
+        ))
+    return tuple(issues)
 
 
 def validate_service_requirements(
@@ -702,6 +792,7 @@ def validate_service_requirements(
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
 ) -> frozenset[str]:
+    """Validate required and one-of policy against loaded configs."""
     required_services = _normalize_requested_services(required or set())
     alternative_groups = tuple(_normalize_requested_services(group) for group in one_of)
     configured = frozenset(
@@ -736,6 +827,7 @@ def validate_service_requirements(
 
 @log_function_boundary()
 def require_minio_bucket(config: MinioConfig | None) -> str:
+    """Return a configured bucket or raise a structured config error."""
     if config is not None and config.bucket is not None:
         return config.bucket
     issue = ConfigIssue(

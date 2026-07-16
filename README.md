@@ -12,7 +12,7 @@
 
 ## 지원 범위
 
-v0.1.x 기준 주요 기능:
+v0.2.0 기준 주요 기능:
 
 - 환경변수 기반 설정 로딩 및 검증
 - 서비스별 클라이언트 생성 인터페이스
@@ -98,20 +98,22 @@ with bundle:
 - FastAPI 등 async lifespan에서 서비스를 함께 관리함
 
 ```python
-from docmesh_py_core import assemble_service_runtime
+from docmesh_py_core import HealthcheckPolicy, RuntimePlan, Service, assemble_service_runtime
 
+plan = RuntimePlan(
+    services=(Service.SQLITE.required(), Service.NATS.required()),
+    healthcheck=HealthcheckPolicy(on_startup=True, timeout_seconds=5),
+)
 runtime = await assemble_service_runtime(
     {
         "SQLITE_PATH": ":memory:",
         "NATS_SERVERS": "nats://localhost:4222",
     },
-    services={"sqlite", "nats"},
-    required={"sqlite", "nats"},
-    check_on_startup=True,
+    plan=plan,
 )
 
 async with runtime:
-    nats = runtime.require("nats")
+    nats = runtime.require(Service.NATS)
 ```
 
 ### C. 필요 시: 서비스별 direct API 경로

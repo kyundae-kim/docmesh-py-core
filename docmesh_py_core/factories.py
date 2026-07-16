@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 import inspect
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Generic, Protocol, TypeVar, runtime_checkable
 
 from langfuse import Langfuse
@@ -13,10 +14,12 @@ from pymilvus import MilvusClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine, URL, make_url
 
-from .config import ConfigError, ConfigIssue, KeycloakConfig, LangfuseConfig, MilvusConfig, MinioConfig, NatsConfig, OllamaConfig, PostgresConfig, ServiceConfigs, SqliteConfig, load_available_service_configs, validate_service_requirements
+from .config import ConfigError, ConfigIssue, KeycloakConfig, LangfuseConfig, MilvusConfig, MinioConfig, NatsConfig, OllamaConfig, PostgresConfig, SERVICE_CONFIG_TYPES, ServiceConfigs, SqliteConfig, load_available_service_configs, validate_service_requirements
+from .errors import ServiceNotInitializedError, ServiceNotSelectedError, ServiceUnavailableError, ShutdownError
 from .function_logging import log_function_boundary
 from .health import HealthCheckResult, async_check_all_services, check_all_services
 from .keycloak import KeycloakAuthService
+from .runtime_plan import HealthcheckPolicy, InvalidRuntimePlanError, RuntimePlan, Service
 from .security import mask_sensitive_value
 
 HealthCheck = Callable[[], Any]
@@ -25,12 +28,23 @@ ClientT = TypeVar('ClientT')
 
 @runtime_checkable
 class ServiceClientProtocol(Protocol):
+    """Runtime-checkable health and shutdown contract for service clients."""
+
     def check(self) -> object | Awaitable[object]: ...
     def close(self) -> object | Awaitable[object]: ...
 
 
 @runtime_checkable
+class ServiceHandle(ServiceClientProtocol, Protocol):
+    """Common named lifecycle handle returned by built-in service factories."""
+
+    service_name: str
+
+
+@runtime_checkable
 class ServiceContainerProtocol(Protocol):
+    """Minimal consumer contract shared by sync and async containers."""
+
     @property
     def configs(self) -> ServiceConfigs: ...
 
@@ -44,6 +58,8 @@ class ServiceContainerProtocol(Protocol):
 
 @dataclass(frozen=True)
 class MinioRuntimeDefaults:
+    """MinIO options preserved for operations outside the SDK constructor."""
+
     bucket: str | None
     request_timeout_seconds: int
     max_retries: int
@@ -51,6 +67,8 @@ class MinioRuntimeDefaults:
 
 @dataclass(frozen=True)
 class MilvusRuntimeDefaults:
+    """Milvus options preserved for downstream collection operations."""
+
     collection: str | None
     connect_timeout_seconds: int
     max_retries: int
@@ -59,40 +77,59 @@ class MilvusRuntimeDefaults:
 
 @dataclass(frozen=True)
 class OllamaRuntimeDefaults:
+    """Ollama model and retry defaults preserved beside the client."""
+
     generation_model: str | None
     embedding_model: str | None
     max_retries: int
 
 
-class ServiceClientError(RuntimeError):
+class ServiceClientError(ServiceUnavailableError, RuntimeError):
+    """Structured, secret-safe failure raised by a service client operation."""
 
     @log_function_boundary()
     def __init__(self, *, service: str, operation: str, error_type: str, error: str):
-        super().__init__(f'{service} {operation} failed ({error_type}): {error}')
-        self.service = service
+        super().__init__(
+            f'{service} {operation} failed ({error_type}): {error}',
+            service=service,
+            reason_code=error_type,
+            remediation=f'Check the {service} service and retry the {operation}',
+        )
         self.operation = operation
         self.error_type = error_type
         self.error = error
 
 
 class ServiceClientWrapperError(ServiceClientError):
+    """Health-check failure normalized by ``ServiceClientWrapper``."""
+
     pass
 
 
 @dataclass(frozen=True)
 class ServiceCloseFailure:
+    """One client and exception captured during best-effort shutdown."""
+
     client: Any
     error: Exception
 
 
-class ServiceCloseError(RuntimeError):
+class ServiceCloseError(ShutdownError, RuntimeError):
+    """Aggregate error raised after all client closes have been attempted."""
+
     def __init__(self, failures: tuple[ServiceCloseFailure, ...]):
-        super().__init__(f'Failed to close {len(failures)} service client(s)')
+        super().__init__(
+            f'Failed to close {len(failures)} service client(s)',
+            reason_code='shutdown_failed',
+            remediation='Inspect each failure and verify client shutdown support',
+        )
         self.failures = failures
 
 
 @dataclass
 class ServiceClientWrapper(Generic[ClientT]):
+    """Generic adapter exposing a concrete client through common lifecycle APIs."""
+
     client: ClientT
     healthcheck: HealthCheck
     service_name: str = 'unknown'
@@ -135,6 +172,8 @@ class ServiceClientWrapper(Generic[ClientT]):
 
 @dataclass
 class ServiceBundle:
+    """Synchronous container owning selected wrapped service clients."""
+
     configs: ServiceConfigs
     clients: dict[str, ServiceClientWrapper[Any]]
     selected_services: frozenset[str]
@@ -177,10 +216,12 @@ class ServiceBundle:
 
 @dataclass
 class ServiceRuntime:
+    """Typed asynchronous container owning configured service clients."""
+
     configs: ServiceConfigs
-    clients: dict[str, Any]
-    selected_services: frozenset[str]
-    required_services: frozenset[str] = frozenset()
+    clients: dict[Service, ServiceHandle]
+    selected_services: frozenset[Service]
+    required_services: frozenset[Service] = frozenset()
     _closed: bool = field(default=False, init=False, repr=False)
 
     @property
@@ -193,15 +234,40 @@ class ServiceRuntime:
         }
 
     @log_function_boundary()
-    def get_client(self, service: str) -> Any:
-        normalized = service.lower()
+    def get_client(self, service: Service | str) -> Any:
+        normalized = Service.parse(service)
         if normalized not in self.clients:
             raise ConfigError(f'Service client is not available: {normalized}')
         return self.clients[normalized]
 
     @log_function_boundary()
-    def require(self, service: str) -> Any:
-        return self.get_client(service)
+    def get(self, service: Service | str) -> ServiceHandle | None:
+        """Return a selected service client, or ``None`` if it was not initialized."""
+        normalized = Service.parse(service)
+        if normalized not in self.selected_services:
+            return None
+        return self.clients.get(normalized)
+
+    @log_function_boundary()
+    def require(self, service: Service | str) -> ServiceHandle:
+        """Return a client or raise a structured selection/initialization error."""
+        normalized = Service.parse(service)
+        if normalized not in self.selected_services:
+            raise ServiceNotSelectedError(
+                f'Service is not selected: {normalized.value}',
+                service=normalized.value,
+                reason_code='service_not_selected',
+                remediation='Include the service in RuntimePlan.services',
+            )
+        client = self.clients.get(normalized)
+        if client is None:
+            raise ServiceNotInitializedError(
+                f'Service did not produce a runtime client: {normalized.value}',
+                service=normalized.value,
+                reason_code='service_not_initialized',
+                remediation='Check service configuration, enabled state, and factory output',
+            )
+        return client
 
     @log_function_boundary()
     async def check(self, *, parallel: bool = False, timeout_seconds: float | None = None, overall_timeout_seconds: float | None = None) -> HealthCheckResult:
@@ -233,10 +299,13 @@ class ServiceRuntime:
 
 @dataclass(frozen=True)
 class NatsConnectionBuilder:
+    """Lazy NATS connection builder with temporary health-check connections."""
+
     servers: list[str]
     name: str
     connect_timeout_seconds: int
     max_reconnect_attempts: int
+    service_name: str = field(default='nats', init=False)
     user: str | None = None
     password: str | None = None
     token: str | None = None
@@ -292,12 +361,14 @@ class NatsConnectionBuilder:
 
 @log_function_boundary()
 def create_keycloak_client(config: KeycloakConfig, *, client_factory: Callable[[KeycloakConfig], Any] | None=None) -> ServiceClientWrapper:
+    """Create a wrapped Keycloak auth client without performing startup checks."""
     client = (client_factory or KeycloakAuthService)(config)
     return ServiceClientWrapper(client=client, service_name='keycloak', healthcheck=client.fetch_access_token)
 
 
 @log_function_boundary()
 def create_postgres_client(config: PostgresConfig, *, engine_options: Mapping[str, Any] | None=None, client_factory: Callable[..., Engine] | None=None) -> ServiceClientWrapper[Engine]:
+    """Create a wrapped SQLAlchemy PostgreSQL engine owned by the caller."""
     engine_builder = client_factory or create_engine
     options = _merge_engine_options(
         {
@@ -313,6 +384,7 @@ def create_postgres_client(config: PostgresConfig, *, engine_options: Mapping[st
 
 @log_function_boundary()
 def create_sqlite_client(config: SqliteConfig, *, engine_options: Mapping[str, Any] | None=None, client_factory: Callable[..., Engine] | None=None, configure_engine: Callable[[Engine, SqliteConfig], None] | None=None) -> ServiceClientWrapper[Engine]:
+    """Create a wrapped SQLite engine and install configured pragmas."""
     engine_builder = client_factory or create_engine
     options = _merge_engine_options(
         {'connect_args': {'timeout': config.busy_timeout_ms / 1000, 'check_same_thread': False}},
@@ -325,6 +397,7 @@ def create_sqlite_client(config: SqliteConfig, *, engine_options: Mapping[str, A
 
 @log_function_boundary()
 def create_minio_client(config: MinioConfig, *, client_factory: Callable[..., Minio] | None=None) -> ServiceClientWrapper[Minio]:
+    """Create a wrapped MinIO client with a bucket-list health probe."""
     client = (client_factory or Minio)(
         config.endpoint,
         access_key=config.access_key,
@@ -347,6 +420,7 @@ def create_minio_client(config: MinioConfig, *, client_factory: Callable[..., Mi
 
 @log_function_boundary()
 def create_milvus_client(config: MilvusConfig, *, client_factory: Callable[..., MilvusClient] | None=None) -> ServiceClientWrapper[MilvusClient]:
+    """Create a wrapped Milvus client with a collection-list health probe."""
     client = (client_factory or MilvusClient)(
         uri=config.uri,
         token=config.token or '',
@@ -368,6 +442,7 @@ def create_milvus_client(config: MilvusConfig, *, client_factory: Callable[..., 
 
 @log_function_boundary()
 def create_ollama_client(config: OllamaConfig, *, client_factory: Callable[..., OllamaClient] | None=None) -> ServiceClientWrapper[OllamaClient]:
+    """Create a wrapped Ollama client with a process-list health probe."""
     client = (client_factory or OllamaClient)(host=config.host, timeout=config.request_timeout_seconds)
     return ServiceClientWrapper(
         client=client,
@@ -383,6 +458,7 @@ def create_ollama_client(config: OllamaConfig, *, client_factory: Callable[..., 
 
 @log_function_boundary()
 def create_langfuse_client(config: LangfuseConfig, *, client_factory: Callable[..., Any] | None=None) -> ServiceClientWrapper | None:
+    """Create a wrapped Langfuse client, or ``None`` when disabled."""
     if not config.enabled:
         return None
     client = (client_factory or Langfuse)(
@@ -399,6 +475,7 @@ def create_langfuse_client(config: LangfuseConfig, *, client_factory: Callable[.
 
 @log_function_boundary()
 def create_nats_client(config: NatsConfig, *, connect_factory: Callable[..., Any] | None=None) -> NatsConnectionBuilder:
+    """Create a lazy NATS builder without opening a persistent connection."""
     connector = connect_factory or nats_connect
     return NatsConnectionBuilder(
         servers=list(config.servers),
@@ -413,10 +490,69 @@ def create_nats_client(config: NatsConfig, *, connect_factory: Callable[..., Any
     )
 
 
+@dataclass(frozen=True)
+class EnvironmentRequirement:
+    """Safe metadata describing one required environment variable."""
+
+    key: str
+    secret: bool = False
+    required_when: str | None = None
+
+
+@dataclass(frozen=True)
+class ServiceDescriptor(Generic[ClientT]):
+    """Immutable metadata joining a service key, config type, and client factory."""
+
+    service: Service
+    config_type: type[Any]
+    factory: Callable[[Any], ClientT]
+    supports_sync_runtime: bool
+    order: int
+    environment: tuple[EnvironmentRequirement, ...]
+
+    def required_environment(self) -> tuple[EnvironmentRequirement, ...]:
+        """Return required keys without reading or exposing environment values."""
+        return self.environment
+
+
+SERVICE_CATALOG = MappingProxyType({
+    Service.KEYCLOAK: ServiceDescriptor(Service.KEYCLOAK, SERVICE_CONFIG_TYPES[Service.KEYCLOAK], create_keycloak_client, True, 0, (
+        EnvironmentRequirement('KEYCLOAK_URL'), EnvironmentRequirement('KEYCLOAK_REALM'),
+        EnvironmentRequirement('KEYCLOAK_CLIENT_ID'),
+        EnvironmentRequirement('KEYCLOAK_CLIENT_SECRET', secret=True, required_when='KEYCLOAK_CLIENT_PUBLIC=false'),
+    )),
+    Service.POSTGRES: ServiceDescriptor(Service.POSTGRES, SERVICE_CONFIG_TYPES[Service.POSTGRES], create_postgres_client, True, 1, (
+        EnvironmentRequirement('POSTGRES_DSN', secret=True, required_when='host/db/user/password are not used'),
+    )),
+    Service.SQLITE: ServiceDescriptor(Service.SQLITE, SERVICE_CONFIG_TYPES[Service.SQLITE], create_sqlite_client, True, 2, (
+        EnvironmentRequirement('SQLITE_PATH'),
+    )),
+    Service.MINIO: ServiceDescriptor(Service.MINIO, SERVICE_CONFIG_TYPES[Service.MINIO], create_minio_client, True, 3, (
+        EnvironmentRequirement('MINIO_ENDPOINT'), EnvironmentRequirement('MINIO_ACCESS_KEY', secret=True),
+        EnvironmentRequirement('MINIO_SECRET_KEY', secret=True),
+    )),
+    Service.MILVUS: ServiceDescriptor(Service.MILVUS, SERVICE_CONFIG_TYPES[Service.MILVUS], create_milvus_client, True, 4, (
+        EnvironmentRequirement('MILVUS_URI'),
+    )),
+    Service.OLLAMA: ServiceDescriptor(Service.OLLAMA, SERVICE_CONFIG_TYPES[Service.OLLAMA], create_ollama_client, True, 5, (
+        EnvironmentRequirement('OLLAMA_HOST'),
+    )),
+    Service.LANGFUSE: ServiceDescriptor(Service.LANGFUSE, SERVICE_CONFIG_TYPES[Service.LANGFUSE], create_langfuse_client, True, 6, (
+        EnvironmentRequirement('LANGFUSE_HOST', required_when='LANGFUSE_ENABLED=true'),
+        EnvironmentRequirement('LANGFUSE_PUBLIC_KEY', secret=True, required_when='LANGFUSE_ENABLED=true'),
+        EnvironmentRequirement('LANGFUSE_SECRET_KEY', secret=True, required_when='LANGFUSE_ENABLED=true'),
+    )),
+    Service.NATS: ServiceDescriptor(Service.NATS, SERVICE_CONFIG_TYPES[Service.NATS], create_nats_client, False, 7, (
+        EnvironmentRequirement('NATS_SERVERS'),
+    )),
+})
+
+
 @log_function_boundary()
 async def assemble_service_runtime(
     env: Mapping[str, str],
     *,
+    plan: RuntimePlan | None = None,
     services: set[str] | None = None,
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
@@ -427,35 +563,62 @@ async def assemble_service_runtime(
     healthcheck_timeout_seconds: float | None = None,
     overall_healthcheck_timeout_seconds: float | None = None,
 ) -> ServiceRuntime:
-    configs = load_available_service_configs(env, services=services)
-    selected_services = validate_service_requirements(configs, required=required, one_of=one_of)
+    """Assemble and own selected clients using a typed plan or legacy arguments."""
+    if plan is not None and (
+        services is not None
+        or required is not None
+        or one_of
+        or check_on_startup
+        or parallel_healthchecks
+        or healthcheck_timeout_seconds is not None
+        or overall_healthcheck_timeout_seconds is not None
+    ):
+        raise InvalidRuntimePlanError(
+            'Runtime plan cannot be combined with legacy selection or health arguments',
+            reason_code='mixed_runtime_plan_arguments',
+            remediation='Pass plan or legacy arguments, not both',
+        )
+    resolved_plan = plan or RuntimePlan.from_legacy(
+        services=services,
+        required=required,
+        one_of=one_of,
+        healthcheck=HealthcheckPolicy(
+            on_startup=check_on_startup,
+            parallel=parallel_healthchecks,
+            timeout_seconds=healthcheck_timeout_seconds,
+            overall_timeout_seconds=overall_healthcheck_timeout_seconds,
+        ),
+    )
+    service_names = {service.value for service in resolved_plan.selected_services}
+    required_names = {service.value for service in resolved_plan.required_services}
+    alternative_names = tuple(
+        {service.value for service in group}
+        for group in resolved_plan.alternative_groups
+    )
+    configs = load_available_service_configs(env, services=service_names)
+    selected_names = validate_service_requirements(
+        configs,
+        required=required_names,
+        one_of=alternative_names,
+    )
+    selected_services = frozenset(Service.parse(service) for service in selected_names)
     options = engine_options or {}
     overrides = factory_overrides or {}
-    clients: dict[str, Any] = {}
-    service_order = ('keycloak', 'postgres', 'sqlite', 'minio', 'milvus', 'ollama', 'langfuse', 'nats')
+    clients: dict[Service, Any] = {}
     try:
-        for service in service_order:
+        for service, descriptor in SERVICE_CATALOG.items():
             if service not in selected_services:
                 continue
-            config = getattr(configs, service)
+            config = getattr(configs, service.value)
             if service in overrides:
                 client = overrides[service](config)
-            elif service == 'postgres':
+            elif service == Service.POSTGRES:
                 client = create_postgres_client(config, engine_options=options.get('postgres'))
-            elif service == 'sqlite':
+            elif service == Service.SQLITE:
                 client = create_sqlite_client(config, engine_options=options.get('sqlite'))
-            elif service == 'keycloak':
-                client = create_keycloak_client(config)
-            elif service == 'minio':
-                client = create_minio_client(config)
-            elif service == 'milvus':
-                client = create_milvus_client(config)
-            elif service == 'ollama':
-                client = create_ollama_client(config)
-            elif service == 'langfuse':
-                client = create_langfuse_client(config)
             else:
-                client = create_nats_client(config)
+                factory = globals()[descriptor.factory.__name__]
+                client = factory(config)
             if client is not None:
                 clients[service] = client
     except Exception as exc:
@@ -468,14 +631,14 @@ async def assemble_service_runtime(
         configs=configs,
         clients=clients,
         selected_services=selected_services,
-        required_services=frozenset(service.lower() for service in (required or set())),
+        required_services=resolved_plan.required_services,
     )
-    if check_on_startup:
+    if resolved_plan.healthcheck.on_startup:
         try:
             await runtime.check(
-                parallel=parallel_healthchecks,
-                timeout_seconds=healthcheck_timeout_seconds,
-                overall_timeout_seconds=overall_healthcheck_timeout_seconds,
+                parallel=resolved_plan.healthcheck.parallel,
+                timeout_seconds=resolved_plan.healthcheck.timeout_seconds,
+                overall_timeout_seconds=resolved_plan.healthcheck.overall_timeout_seconds,
             )
         except BaseException:
             await runtime.close()
@@ -497,15 +660,21 @@ def assemble_services(
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
 ) -> ServiceBundle:
+    """Assemble synchronous services and own their health and shutdown lifecycle."""
     configs = load_available_service_configs(env, services=services)
     selected_services = validate_service_requirements(configs, required=required, one_of=one_of)
-    if 'nats' in selected_services:
+    unsupported = [
+        descriptor for service, descriptor in SERVICE_CATALOG.items()
+        if service.value in selected_services and not descriptor.supports_sync_runtime
+    ]
+    if unsupported:
+        descriptor = unsupported[0]
         issue = ConfigIssue(
-            service='nats',
+            service=descriptor.service.value,
             env_key=None,
-            reason='NATS uses an async lifecycle and cannot be assembled in the synchronous ServiceBundle',
+            reason=f'{descriptor.service.value} uses an async lifecycle and cannot be assembled in the synchronous ServiceBundle',
             error_type='unsupported_sync_assembly',
-            remediation='Create NATS separately with create_nats_client()',
+            remediation='Use assemble_service_runtime() for async lifecycle services',
         )
         raise ConfigError(issue.reason, issues=(issue,))
     options = engine_options or {}
@@ -513,33 +682,27 @@ def assemble_services(
     healthchecks = healthcheck_overrides or {}
     clients: dict[str, ServiceClientWrapper[Any]] = {}
     try:
-        for service in sorted(selected_services):
-            config = getattr(configs, service)
+        for service, descriptor in SERVICE_CATALOG.items():
+            service_name = service.value
+            if service_name not in selected_services:
+                continue
+            config = getattr(configs, service_name)
             client: ServiceClientWrapper[Any] | None
             if service in overrides:
                 client = overrides[service](config)
-            elif service == 'postgres':
+            elif service == Service.POSTGRES:
                 client = create_postgres_client(config, engine_options=options.get('postgres'))
-            elif service == 'sqlite':
+            elif service == Service.SQLITE:
                 client = create_sqlite_client(config, engine_options=options.get('sqlite'))
-            elif service == 'keycloak':
-                client = create_keycloak_client(config)
-            elif service == 'minio':
-                client = create_minio_client(config)
-            elif service == 'milvus':
-                client = create_milvus_client(config)
-            elif service == 'ollama':
-                client = create_ollama_client(config)
-            elif service == 'langfuse':
-                client = create_langfuse_client(config)
             else:
-                continue
+                factory = globals()[descriptor.factory.__name__]
+                client = factory(config)
             if client is not None:
                 if service in healthchecks:
                     client.healthcheck = healthchecks[service]
-                clients[service] = client
+                clients[service_name] = client
                 if lifecycle_hook is not None:
-                    lifecycle_hook(service, client)
+                    lifecycle_hook(service_name, client)
     except Exception as exc:
         try:
             close_service_clients(clients.values())
@@ -566,6 +729,7 @@ def assemble_services(
 
 @log_function_boundary()
 def close_service_clients(clients: Iterable[Any]) -> None:
+    """Close every synchronous client and aggregate all shutdown failures."""
     failures: list[ServiceCloseFailure] = []
     for client in clients:
         if client is None:
@@ -582,6 +746,7 @@ def close_service_clients(clients: Iterable[Any]) -> None:
 
 @log_function_boundary()
 async def async_close_service_clients(clients: Iterable[Any]) -> None:
+    """Close sync or async clients sequentially and aggregate all failures."""
     failures: list[ServiceCloseFailure] = []
     for client in clients:
         if client is None:

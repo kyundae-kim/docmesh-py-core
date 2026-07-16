@@ -41,6 +41,8 @@
 
 서비스 상태는 `absent`, `complete`, `partial`, `invalid` 중 하나입니다. `partial` 또는 `invalid` 상태의 서비스 오류도 결과에 모두 집계되므로, 첫 오류만 보고 재실행할 필요가 없습니다.
 
+`diagnose_services(env, plan=...)`은 동일한 `RuntimePlan`을 startup 전 검증에 재사용합니다. production으로 판정된 환경에서는 선택된 서비스의 placeholder secret 또는 예제/localhost endpoint를 `production_placeholder` issue로 보고합니다. issue에는 환경변수 키만 포함되고 원래 값은 포함되지 않습니다.
+
 ### 설정값 적용 단계
 
 환경변수가 config model에 존재한다고 해서 모두 SDK 생성자에 직접 전달되는 것은 아닙니다.

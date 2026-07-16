@@ -17,9 +17,14 @@ from docmesh_py_core import (
     CommonConfig,
     ConfigError,
     ConfigIssue,
+    ConfigurationError,
+    DocMeshError,
+    EnvironmentRequirement,
     EnvironmentDiagnosis,
     HealthCheckError,
     HealthCheckResult,
+    HealthcheckPolicy,
+    InvalidRuntimePlanError,
     KeycloakAuthService,
     KeycloakConfig,
     KeycloakDiscoveryConfig,
@@ -39,6 +44,9 @@ from docmesh_py_core import (
     OllamaRuntimeDefaults,
     PostgresConfig,
     ProvisioningResult,
+    RuntimePlan,
+    SERVICE_CATALOG,
+    Service,
     ServiceBundle,
     ServiceCloseError,
     ServiceCloseFailure,
@@ -46,6 +54,9 @@ from docmesh_py_core import (
     ServiceClientProtocol,
     ServiceConfigurationDiagnosis,
     ServiceContainerProtocol,
+    ServiceDescriptor,
+    ServiceNotInitializedError,
+    ServiceNotSelectedError,
     ServiceClientWrapper,
     ServiceClientWrapperError,
     ServiceConfigs,
@@ -130,6 +141,16 @@ from docmesh_py_core import (
 - `OllamaRuntimeDefaults`: `generation_model`, `embedding_model`, `max_retries`
 
 ## 2. 권장 사용 흐름
+
+### Typed service catalog와 runtime plan
+
+- `Service`는 지원 서비스 이름의 canonical typed key입니다.
+- `SERVICE_CATALOG`는 변경할 수 없는 `Mapping[Service, ServiceDescriptor]`이며 config type, factory, sync runtime 지원 여부, 생성 순서와 안전한 환경변수 메타데이터를 제공합니다.
+- `ServiceDescriptor.required_environment()`는 실제 값이나 secret을 읽지 않고 `EnvironmentRequirement` 목록을 반환합니다.
+- `RuntimePlan`은 선택 서비스, required 정책, one-of 그룹과 `HealthcheckPolicy`를 하나의 immutable 객체로 검증합니다.
+- `ServiceRuntime.get(Service.X)`는 선택됐지만 초기화되지 않은 경우 `None`을 반환하고, `require(Service.X)`는 미선택과 미초기화를 각각 `ServiceNotSelectedError`, `ServiceNotInitializedError`로 구분합니다.
+
+기존 문자열 기반 `services`, `required`, `one_of` 인자는 호환성을 위해 유지됩니다. 새 코드에서는 `plan=`과 typed `Service`를 우선합니다. `plan`과 legacy 선택/health 인자를 한 호출에 혼합하면 `InvalidRuntimePlanError`가 발생합니다.
 
 이 라이브러리는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
 

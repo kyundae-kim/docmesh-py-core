@@ -289,7 +289,128 @@ asyncio.run(builder.check())
 - 실제 연결은 `await builder.connect()` / `await builder.check()` 에서 일어납니다.
 - `builder.check()`는 임시 연결 후 `flush()`를 수행하고 연결을 정리합니다.
 
-## 7. 로깅 설정 예시
+## 7. 서비스별 최소 config / check / close recipe
+
+아래 direct API recipe는 각 서비스의 최소 lifecycle을 보여 줍니다. 일반 애플리케이션에서는 먼저 `RuntimePlan`과 `assemble_service_runtime()`을 사용하고, SDK별 직접 제어가 필요할 때만 이 경로를 사용합니다.
+
+### Keycloak
+
+```python
+from docmesh_py_core import create_keycloak_client, load_service_configs
+
+configs = load_service_configs(services={"keycloak"})
+client = create_keycloak_client(configs.require_keycloak())
+try:
+    client.check()
+finally:
+    client.close()
+```
+
+### PostgreSQL
+
+```python
+from docmesh_py_core import create_postgres_client, load_service_configs
+
+configs = load_service_configs(services={"postgres"})
+client = create_postgres_client(configs.require_postgres())
+try:
+    client.check()
+finally:
+    client.close()
+```
+
+### SQLite
+
+```python
+from docmesh_py_core import create_sqlite_client, load_service_configs
+
+configs = load_service_configs(services={"sqlite"})
+client = create_sqlite_client(configs.require_sqlite())
+try:
+    client.check()
+finally:
+    client.close()
+```
+
+### MinIO
+
+```python
+from docmesh_py_core import create_minio_client, load_service_configs
+
+configs = load_service_configs(services={"minio"})
+client = create_minio_client(configs.require_minio())
+try:
+    client.check()
+finally:
+    client.close()
+```
+
+### Milvus
+
+```python
+from docmesh_py_core import create_milvus_client, load_service_configs
+
+configs = load_service_configs(services={"milvus"})
+client = create_milvus_client(configs.require_milvus())
+try:
+    client.check()
+finally:
+    client.close()
+```
+
+### Ollama
+
+```python
+from docmesh_py_core import create_ollama_client, load_service_configs
+
+configs = load_service_configs(services={"ollama"})
+client = create_ollama_client(configs.require_ollama())
+try:
+    client.check()
+finally:
+    client.close()
+```
+
+### Langfuse
+
+```python
+from docmesh_py_core import create_langfuse_client, load_service_configs
+
+configs = load_service_configs(services={"langfuse"})
+client = create_langfuse_client(configs.require_langfuse())
+if client is not None:
+    try:
+        client.check()
+    finally:
+        client.close()
+```
+
+### NATS
+
+```python
+from docmesh_py_core import create_nats_client, load_service_configs
+
+configs = load_service_configs(services={"nats"})
+builder = create_nats_client(configs.require_nats())
+try:
+    await builder.check()
+finally:
+    await builder.close()
+```
+
+통합 runtime에서는 typed lookup을 사용합니다.
+
+```python
+from docmesh_py_core import RuntimePlan, Service, assemble_service_runtime
+
+plan = RuntimePlan(services=(Service.SQLITE.required(),))
+runtime = await assemble_service_runtime({"SQLITE_PATH": ":memory:"}, plan=plan)
+async with runtime:
+    sqlite = runtime.require(Service.SQLITE)
+    sqlite.check()
+```
+
+## 8. 로깅 설정 예시
 
 ```python
 from pathlib import Path
@@ -304,7 +425,7 @@ configure_logging(log_path=Path("./logs/docmesh.log"), force=True)
 - `level`을 주지 않으면 `DOCMESH_LOG_LEVEL`을 읽습니다.
 - `log_path` 부모 디렉터리는 자동 생성됩니다.
 
-## 8. JWT 검증 및 사용자 정보 추출
+## 9. JWT 검증 및 사용자 정보 추출
 
 RS256 토큰은 JWKS endpoint에서 검증 키를 가져옵니다. Keycloak 설정의 issuer 및 선택적 audience 검증도 함께 수행됩니다.
 
@@ -322,7 +443,7 @@ print(user.realm_roles, user.client_roles)
 
 실제 토큰 원문이나 `user.claims` 전체는 로그에 기록하지 않습니다.
 
-## 9. Keycloak 프로비저닝
+## 10. Keycloak 프로비저닝
 
 라이브러리는 Admin SDK 구현을 직접 생성하지 않습니다. 소비 애플리케이션이 `ensure_realm()`, `ensure_client()`, `ensure_realm_role()`, `ensure_client_role()` 계약을 구현한 `admin_client`를 주입합니다.
 

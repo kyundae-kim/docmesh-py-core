@@ -7,6 +7,7 @@ import inspect
 import time
 from .security import mask_sensitive_value
 from .function_logging import log_function_boundary
+from .errors import StartupCheckError
 
 @dataclass(frozen=True)
 class ServiceHealthStatus:
@@ -30,7 +31,7 @@ class HealthCheckResult:
     def to_dict(self) -> dict[str, object]:
         return {'ok': self.ok, 'services': [status.to_dict() for status in self.services]}
 
-class HealthCheckError(RuntimeError):
+class HealthCheckError(StartupCheckError, RuntimeError):
 
     @log_function_boundary()
     def __init__(self, status: ServiceHealthStatus, *, result: HealthCheckResult | None = None):
@@ -40,7 +41,12 @@ class HealthCheckError(RuntimeError):
             if item.required and not item.ok
         )
         failed_services = ', '.join(item.service for item in self.failures)
-        super().__init__(f'Required service health check failed for {failed_services}: {status.error}')
+        super().__init__(
+            f'Required service health check failed for {failed_services}: {status.error}',
+            service=status.service,
+            reason_code='required_healthcheck_failed',
+            remediation=f'Check the {status.service} service before retrying startup',
+        )
         self.status = status
         self.service = status.service
         self.error = status.error or 'unknown error'
