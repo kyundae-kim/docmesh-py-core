@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
+import re
 import tomllib
 
 import pytest
+
+import docmesh_py_core
 
 from test_docmesh_py_core import conftest as test_conftest
 
@@ -32,9 +36,8 @@ def test_pytest_markers_are_registered_for_documented_test_slices():
 def test_test_guide_documents_uv_run_pytest_contract():
     test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
 
-    assert 'uv run pytest -q test_docmesh_py_core' in test_guide
     assert 'uv run pytest -q -m "not integration"' in test_guide
-    assert 'DOCMESH_ENV=integration uv run pytest -q -m integration' in test_guide
+    assert 'uv run pytest -q -m integration' in test_guide
 
 
 def test_postgres_documentation_and_examples_prefer_individual_connection_fields():
@@ -95,7 +98,7 @@ def test_unit_test_conftest_centralizes_environment_isolation():
     assert "monkeypatch.delenv(env_key, raising=False)" in conftest
 
 
-def test_integration_test_module_documents_explicit_docmesh_env_gate():
+def test_integration_helper_has_environment_identity_check():
     integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
     conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
 
@@ -206,12 +209,12 @@ def test_integration_helpers_use_integration_settings_object(monkeypatch: pytest
     assert test_conftest.integration_service_env("nats")["NATS_SERVERS"] == "nats://nats:4222"
 
 
-def test_docs_and_contracts_use_docmesh_env_integration_selector_consistently():
+def test_docs_describe_marker_selection_and_integration_environment_identity():
     test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
     env_example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
 
-    assert 'DOCMESH_ENV=integration uv run pytest -q -m integration' in test_guide
-    assert '별도 플래그가 아니라 `DOCMESH_ENV=integration`' in test_guide
+    assert 'uv run pytest -q -m integration' in test_guide
+    assert '`DOCMESH_ENV=integration`은 별도의 opt-in 실행 플래그가 아닙니다' in test_guide
     assert 'DOCMESH_ENV=development' in env_example
 
 
@@ -284,13 +287,106 @@ def test_api_reference_documents_public_result_fields_and_extension_hooks():
         assert f"`{field_name}`" in api_doc
 
 
+def test_api_reference_package_root_imports_match_public_api_exactly():
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    import_block = re.search(
+        r"```python\nfrom docmesh_py_core import \(\n(?P<body>.*?)\n\)\n```",
+        api_doc,
+        re.DOTALL,
+    )
+
+    assert import_block is not None
+    documented = {
+        line.strip().removesuffix(",")
+        for line in import_block.group("body").splitlines()
+        if line.strip()
+    }
+    assert documented == set(docmesh_py_core.__all__)
+
+
+def test_requirements_and_api_docs_cover_current_runtime_error_contract():
+    prd = (PROJECT_ROOT / "docs" / "prd.md").read_text(encoding="utf-8")
+    srs = (PROJECT_ROOT / "docs" / "srs.md").read_text(encoding="utf-8")
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+
+    assert "기본 grant는 `password`" in prd
+    for symbol in (
+        "ServiceSelection",
+        "ServiceHandle",
+        "UnknownServiceError",
+        "ServiceNotSelectedError",
+        "ServiceNotInitializedError",
+        "StartupCheckError",
+        "ShutdownError",
+    ):
+        assert f"`{symbol}`" in api_doc
+    assert "RuntimePlan" in prd
+    assert "RuntimePlan" in srs
+
+
+def test_test_guide_inventory_contains_every_current_test_module():
+    test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
+    test_modules = sorted(
+        path.name for path in (PROJECT_ROOT / "test_docmesh_py_core").glob("test_*.py")
+    )
+
+    for module in test_modules:
+        assert module in test_guide
+
+
+def test_documentation_relative_links_resolve_and_python_blocks_parse():
+    documents = [PROJECT_ROOT / "README.md", *sorted((PROJECT_ROOT / "docs").glob("*.md"))]
+    markdown_link = re.compile(r"\[[^]]+\]\((?P<target>[^)]+)\)")
+    python_block = re.compile(r"```python\n(?P<code>.*?)```", re.DOTALL)
+
+    for document in documents:
+        contents = document.read_text(encoding="utf-8")
+        for match in markdown_link.finditer(contents):
+            target = match.group("target").split("#", 1)[0]
+            if not target or "://" in target:
+                continue
+            assert (document.parent / target).resolve().exists(), (
+                f"Broken relative link in {document.relative_to(PROJECT_ROOT)}: {target}"
+            )
+        for index, match in enumerate(python_block.finditer(contents), start=1):
+            ast.parse(
+                match.group("code"),
+                filename=f"{document.relative_to(PROJECT_ROOT)}:python-block-{index}",
+            )
+
+
+def test_docs_describe_current_integration_selection_and_real_test_files():
+    test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
+
+    assert 'uv run pytest -q -m "not integration"' in test_guide
+    assert "실질적인 테스트 선택 기준은 pytest `integration` marker" in test_guide
+    assert "`DOCMESH_ENV=integration`은 별도의 opt-in 실행 플래그가 아닙니다" in test_guide
+    assert "test_service_factories.py" not in test_guide
+    assert "test_service_factories_contracts.py" in test_guide
+
+
+def test_api_and_config_docs_cover_runtime_edge_contracts():
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+
+    for phrase in (
+        "`ServiceBundle`은 문자열 키",
+        "`ServiceRuntime`은 `Service` enum 키",
+        "`connect()`가 반환한 연결은 호출자가 종료",
+        "이미 종료된 임시 연결",
+        "`asyncio.TimeoutError`가 직접 전파",
+    ):
+        assert phrase in api_doc
+    assert "`LANGFUSE_MAX_RETRIES`는 현재 설정 파싱과 검증에만 사용" in config_doc
+
+
 def test_examples_cover_service_assembly_alternatives_jwt_and_provisioning():
     examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
 
     for snippet in (
         "assemble_services(",
         'one_of=({"postgres", "sqlite"},)',
-        'runtime.require("nats")',
+        "runtime.require(Service.NATS)",
         "extract_user_info(",
         "KeycloakProvisioner(",
         "provisioner.provision()",

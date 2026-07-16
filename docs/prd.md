@@ -10,7 +10,7 @@
 
 - 서비스별 환경변수 로딩/검증 중복
 - PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS, Keycloak 연동 방식 불일치
-- 연결 실패 처리와 재시도 정책의 파편화
+- Keycloak 토큰 재시도와 공통 retry helper의 중복 구현
 - 토큰, 비밀번호, DSN 같은 민감정보의 로그 노출 위험
 - Keycloak 토큰 획득/JWT 검증/사용자 정보 추출 코드 중복
 
@@ -25,6 +25,8 @@ v0.2.0에서는 아래를 제공한다.
 5. Keycloak 토큰 획득 및 JWT 사용자 정보 추출 제공
 6. Keycloak Realm/Client/Role 프로비저닝 orchestration 제공
 7. 함수 경계 로깅, 구조화 이벤트, 재시도 helper 제공
+8. typed `Service`, `RuntimePlan`, `HealthcheckPolicy` 기반 비동기 조립 계약 제공
+9. 설정·조회·가용성·종료 실패를 구분하는 안정적인 오류 taxonomy 제공
 
 ## 4. 비목표
 
@@ -47,7 +49,7 @@ v0.2.0에서는 아래를 제공한다.
 
 | 서비스 | 역할 | 현재 기본 확인 방식 |
 | --- | --- | --- |
-| Keycloak | 인증, JWT 검증, 프로비저닝 | access token fetch / JWKS 검증 |
+| Keycloak | 인증, JWT 검증, 프로비저닝 | access token fetch |
 | PostgreSQL | SQL 저장소 연결 | `SELECT 1` |
 | SQLite | 로컬/테스트 저장소 | `SELECT 1` |
 | MinIO | 객체 저장소 연결 | `list_buckets()` |
@@ -81,6 +83,8 @@ v0.2.0에서는 아래를 제공한다.
 - NATS를 포함한 동기·비동기 서비스는 비동기 runtime으로 함께 조립할 수 있어야 한다.
 - 비동기 runtime은 개별/전체 healthcheck timeout과 실패 시 best-effort 정리를 지원해야 한다.
 - PostgreSQL/SQLite factory는 제품별 SQLAlchemy engine 옵션 확장을 지원해야 한다.
+- 비동기 runtime 계획은 빈 선택, 중복 선택, 잘못된 대안 그룹과 0 이하 timeout을 조립 전에 거부해야 한다.
+- runtime client는 동기 wrapper와 NATS builder가 함께 충족하는 `ServiceHandle` 계약을 따라야 한다.
 
 ### PR-3. SQLite 지원
 
@@ -105,7 +109,7 @@ v0.2.0에서는 아래를 제공한다.
 - 필수 환경변수 누락 시 변수명을 포함한 오류를 반환해야 한다.
 - Keycloak의 일시적 토큰 오류는 재시도할 수 있어야 한다.
 - 구조화 로그 이벤트를 만들 수 있어야 한다.
-- 비밀번호, 토큰, Secret Key, DSN/URI 민감값은 로그/예외에서 마스킹해야 한다.
+- 서비스 wrapper·healthcheck·구조화 이벤트의 `error` 및 민감 `extra` 필드처럼 라이브러리가 제어하는 경로에서는 비밀번호, 토큰, Secret Key, DSN/URI 민감값을 마스킹해야 한다. `build_service_log_event(host=...)`와 generic 함수 경계 로깅에 전달되는 값은 호출자가 secret-safe하게 구성해야 한다.
 
 ### PR-6. Keycloak 프로비저닝
 
@@ -118,8 +122,8 @@ v0.2.0에서는 아래를 제공한다.
 ### PR-7. Keycloak 인증
 
 - OIDC Token Endpoint 기반 Access Token 획득 인터페이스를 제공해야 한다.
-- 기본 grant는 client credentials여야 한다.
-- 명시적 설정 시 password grant를 허용할 수 있어야 한다.
+- 기본 grant는 `password`여야 한다.
+- `client_credentials` grant도 명시적으로 지원해야 한다.
 - JWT 검증 후 `sub`, `preferred_username`, `email`, `given_name`, `family_name`, `name`, `realm_roles`, `client_roles`, `claims`를 표준 필드로 반환해야 한다.
 - 토큰 원문은 로그/예외에 노출되면 안 된다.
 
@@ -151,7 +155,7 @@ v0.2.0에서는 아래를 제공한다.
 6. Keycloak 프로비저닝 생성/멱등성/Dry-run/부분 실패 테스트 통과
 7. Keycloak 토큰 획득 및 JWT 검증/추출 테스트 통과
 8. 로깅/재시도/구조화 이벤트 테스트 통과
-9. 통합 테스트 문서와 실행 게이트(`DOCMESH_ENV=integration`) 유지
+9. 통합 테스트 문서와 pytest `integration` marker 선택 계약 유지
 
 ## 11. 주요 위험
 

@@ -33,7 +33,7 @@ common = CommonConfig()
 keycloak = KeycloakConfig()
 
 auth = KeycloakAuthService(keycloak)
-token = auth.fetch_access_token()
+token = auth.fetch_access_token(username="alice", password="wonderland")
 
 print(common.env)
 print(token.token_type)
@@ -137,7 +137,7 @@ async def lifespan(app: FastAPI):
     )
     async with runtime:
         app.state.services = runtime
-        app.state.nats = runtime.require("nats")
+        app.state.nats = runtime.require(Service.NATS)
         yield
 
 
@@ -175,7 +175,7 @@ assert settings.nats is None
 
 ## 3.1 PostgreSQL 또는 SQLite 중 하나 조립하기
 
-`load_available_service_configs()`를 사용하는 `assemble_services()`는 환경변수가 존재하는 후보만 로딩합니다. 다음 예제는 PostgreSQL과 SQLite 중 하나 이상을 요구합니다.
+내부적으로 `load_available_service_configs()`를 사용하는 `assemble_services()`는 환경변수가 존재하는 후보만 로딩합니다. 다음 예제는 PostgreSQL과 SQLite 중 하나 이상을 요구합니다.
 
 ```python
 from docmesh_py_core import assemble_services
@@ -308,6 +308,8 @@ asyncio.run(builder.check())
 ```python
 from docmesh_py_core import create_keycloak_client, load_service_configs
 
+# 기본 password grant의 healthcheck에는
+# KEYCLOAK_TOKEN_USERNAME과 KEYCLOAK_TOKEN_PASSWORD가 필요합니다.
 configs = load_service_configs(services={"keycloak"})
 client = create_keycloak_client(configs.require_keycloak())
 try:

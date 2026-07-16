@@ -55,15 +55,22 @@ from docmesh_py_core import (
     ServiceConfigurationDiagnosis,
     ServiceContainerProtocol,
     ServiceDescriptor,
+    ServiceHandle,
+    ServiceLookupError,
     ServiceNotInitializedError,
     ServiceNotSelectedError,
     ServiceClientWrapper,
     ServiceClientWrapperError,
     ServiceConfigs,
     ServiceRuntime,
+    ServiceSelection,
     ServiceHealthStatus,
+    ServiceUnavailableError,
+    ShutdownError,
     SqliteConfig,
+    StartupCheckError,
     TokenValidationError,
+    UnknownServiceError,
     assemble_services,
     assemble_service_runtime,
     async_check_all_services,
@@ -107,7 +114,8 @@ from docmesh_py_core import (
 
 #### `AuthenticatedUser`
 
-- 사용자 식별 필드: `sub`, `preferred_username`, `email`, `given_name`, `family_name`, `name`
+- 필수 식별자: `sub: str` (`sub`가 없으면 검증된 `jti`를 사용)
+- 선택 사용자 필드: `preferred_username`, `email`, `given_name`, `family_name`, `name`은 모두 `str | None`
 - 권한 필드: `realm_roles: list[str]`, `client_roles: dict[str, list[str]]`
 - 검증된 전체 JWT payload: `claims: dict[str, Any]`
 
@@ -127,6 +135,17 @@ from docmesh_py_core import (
 - `client`: 종료에 실패한 클라이언트 또는 wrapper
 - `error`: 원래 종료 예외
 - 여러 실패는 `ServiceCloseError.failures`에 tuple로 보존됩니다.
+
+#### 안정적인 오류 taxonomy
+
+모든 공통 오류는 `DocMeshError`를 기준으로 분류되며 `service`, `reason_code`, `remediation` 속성을 제공합니다.
+
+- 설정/계획: `ConfigurationError` → `ConfigError`, `InvalidRuntimePlanError`, `UnknownServiceError`
+- 조회: `ServiceLookupError` → `ServiceNotSelectedError`, `ServiceNotInitializedError`
+- 가용성: `ServiceUnavailableError` → `ServiceClientError`, `StartupCheckError`; `HealthCheckError`는 `StartupCheckError`의 하위 타입입니다.
+- 종료: `ShutdownError` → `ServiceCloseError`
+
+`ServiceRuntime.require()`는 미선택과 미초기화를 조회 오류로 구분합니다. 반면 `ServiceBundle.get_client()`와 `ServiceRuntime.get_client()`는 호환 container API로서 사용할 수 없는 client에 `ConfigError`를 발생시킵니다.
 
 #### `ServiceConfigurationDiagnosis` / `EnvironmentDiagnosis`
 
@@ -148,8 +167,11 @@ from docmesh_py_core import (
 
 - `Service`는 지원 서비스 이름의 canonical typed key입니다.
 - `SERVICE_CATALOG`는 변경할 수 없는 `Mapping[Service, ServiceDescriptor]`이며 config type, factory, sync runtime 지원 여부, 생성 순서와 안전한 환경변수 메타데이터를 제공합니다.
-- `ServiceDescriptor.required_environment()`는 실제 값이나 secret을 읽지 않고 `EnvironmentRequirement` 목록을 반환합니다.
-- `RuntimePlan`은 선택 서비스, required 정책, one-of 그룹과 `HealthcheckPolicy`를 하나의 immutable 객체로 검증합니다.
+- `ServiceDescriptor` 필드는 `service`, `config_type`, `factory`, `supports_sync_runtime`, `order`, `environment`입니다.
+- `ServiceDescriptor.required_environment()`는 실제 값이나 secret을 읽지 않고 `EnvironmentRequirement(key, secret=False, required_when=None)` 목록을 반환합니다. 이 목록은 안전한 연결 키 힌트이며 provisioning, 인증 mode, deprecated 대안 등 전체 조건부 validation schema가 아닙니다. 실제 필수 조건은 config model validation과 [config.md](./config.md)를 기준으로 합니다.
+- `ServiceSelection`은 하나의 `Service`와 required-readiness 여부를 묶습니다. `Service.required()` / `optional()`이 이 값을 생성합니다.
+- `RuntimePlan`은 선택 서비스, required 정책, one-of 그룹과 `HealthcheckPolicy`를 하나의 immutable 객체로 검증합니다. 빈 선택, 중복 서비스, 빈 대안 그룹, 선택되지 않은 대안 서비스, 0 이하 timeout은 `InvalidRuntimePlanError`입니다.
+- `ServiceHandle`은 runtime에 저장되는 공통 client 계약으로 `service_name`, `check()`, `close()`를 요구합니다. 동기 `ServiceClientWrapper`와 비동기 `NatsConnectionBuilder`가 이 protocol을 충족합니다.
 - `ServiceRuntime.get(Service.X)`는 선택됐지만 초기화되지 않은 경우 `None`을 반환하고, `require(Service.X)`는 미선택과 미초기화를 각각 `ServiceNotSelectedError`, `ServiceNotInitializedError`로 구분합니다.
 
 기존 문자열 기반 `services`, `required`, `one_of` 및 개별 health 인자는 호환성을 위해 유지되지만 deprecated API이며 `DeprecationWarning`이 발생합니다. 새 코드에서는 `plan=`과 typed `Service`를 사용합니다. `diagnose_services()`와 `assemble_service_runtime()`의 legacy 선택/health 인자는 v0.4.0 제거를 목표로 하며, `plan`과 legacy 인자를 한 호출에 혼합하면 오류가 발생합니다.
@@ -251,7 +273,7 @@ assert settings.postgres is None
 assert settings.sqlite is not None
 ```
 
-### 3.4 `diagnose_services(env, *, services=None, required=None, one_of=(), selection_mode="auto") -> EnvironmentDiagnosis`
+### 3.4 `diagnose_services(env, *, plan=None, services=None, required=None, one_of=(), selection_mode="auto") -> EnvironmentDiagnosis`
 
 실제 client 생성이나 네트워크 접속 없이 환경변수와 서비스 조합 정책을 진단합니다.
 
@@ -266,7 +288,7 @@ assert settings.sqlite is not None
 - `require_minio_bucket(config)`은 제품이 bucket을 필수로 사용할 때 opt-in으로 검증하고 bucket 이름을 반환합니다.
 - 두 helper의 실패는 구조화된 `ConfigError.issues`로 제공됩니다.
 
-### 3.5 `ServiceConfigs`
+### 3.6 `ServiceConfigs`
 
 서비스 설정 묶음 dataclass입니다.
 
@@ -308,6 +330,7 @@ assert settings.sqlite is not None
 
 - 내부적으로 `KeycloakAuthService(config)`를 생성합니다.
 - `check()` / `ping()`는 `fetch_access_token()`을 호출합니다.
+- 기본 `password` grant에서 startup healthcheck를 사용하려면 config의 `token_username`과 `token_password`가 모두 필요합니다. `client_credentials`를 명시한 경우에는 client secret 경로를 사용합니다.
 
 ### `create_postgres_client(config: PostgresConfig, *, engine_options=None, client_factory=None) -> ServiceClientWrapper[Engine]`
 
@@ -354,7 +377,8 @@ assert settings.sqlite is not None
 
 - 즉시 연결하지 않습니다.
 - 실제 네트워크 연결은 `await builder.connect()` / `await builder.ping()` / `await builder.check()`에서 일어납니다.
-- `ping()` / `check()`는 임시 연결 후 `flush()`를 수행하고, 끝나면 연결을 정리합니다.
+- `connect()`가 반환한 연결은 호출자가 종료해야 합니다. builder는 지속 연결을 소유하지 않으며 `builder.close()`는 no-op입니다.
+- `ping()` / `check()`는 임시 연결 후 `flush()`를 수행하고 연결을 정리합니다. 반환값은 이미 종료된 임시 연결이므로 지속 작업에 사용하지 않습니다.
 
 예시:
 
@@ -411,13 +435,15 @@ mapping 기반 설정 로딩, available 서비스 탐지, required/one-of 검증
 - `check_on_startup`: 생성 직후 healthcheck 실행 여부
 - `parallel_healthchecks`: startup healthcheck 병렬 실행 여부
 
-`ServiceBundle`은 `configs`, `clients`, `checks`, `selected_services`를 제공하며 `get_client()`, `check()`, `close()`와 context manager를 지원합니다. startup healthcheck가 실패하면 이미 생성된 클라이언트를 닫은 뒤 예외를 다시 발생시킵니다.
+`ServiceBundle`은 문자열 키를 사용합니다(`clients: dict[str, ...]`, `selected_services: frozenset[str]`). `configs`, `clients`, `checks`, `selected_services`, `required_services`를 제공하며 `get_client()`, 동기 `check()`/`close()`와 `with` context manager를 지원합니다. factory 생성, lifecycle hook 또는 startup healthcheck가 실패하면 이미 생성된 클라이언트의 종료를 시도합니다. cleanup 실패는 원래 예외의 note에 추가됩니다.
 
 NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 제외되며 `create_nats_client()`로 별도 생성해야 합니다.
 
 ### `assemble_service_runtime(...) -> ServiceRuntime`
 
 NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 runtime API입니다. `await assemble_service_runtime(...)`으로 생성하며 `async with`를 지원합니다.
+
+`ServiceRuntime`은 `Service` enum 키를 사용합니다(`clients: dict[Service, ServiceHandle]`, `selected_services: frozenset[Service]`). `required_services`도 `frozenset[Service]`이며 `check()`와 `close()`는 비동기입니다.
 
 `plan=None`으로 호출하는 기존 인자 방식은 deprecated이며 `DeprecationWarning`을 발생시킵니다. 이 legacy 인자들은 v0.4.0 제거를 목표로 합니다. `services`, `required`, `one_of`, `check_on_startup`, `parallel_healthchecks`와 timeout 인자 대신 `RuntimePlan`을 `plan=`으로 전달하세요. 같은 계획은 `diagnose_services(env, plan=plan)`에도 재사용할 수 있으며, 해당 API의 legacy 선택 인자도 동일한 제거 정책을 따릅니다.
 
@@ -430,7 +456,7 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 
 ### `async_check_all_services(...)`
 
-동기 함수와 awaitable health check를 모두 실행합니다. `parallel`, `timeout_seconds`, `overall_timeout_seconds`를 지원하며 required 실패 시 예외의 `result`와 `failures`에서 전체 상태를 확인할 수 있습니다.
+동기 함수와 awaitable health check를 모두 실행합니다. `parallel`, `timeout_seconds`, `overall_timeout_seconds`를 지원합니다. 개별 `timeout_seconds`는 서비스 실패 상태로 변환되며 required 실패 시 `HealthCheckError.result`와 `failures`에서 전체 상태를 확인할 수 있습니다. 전체 제한인 `overall_timeout_seconds`를 넘으면 부분 결과를 만들지 않고 `asyncio.TimeoutError`가 직접 전파됩니다. optional 서비스만 실패해도 반환된 `HealthCheckResult.ok`는 `False`입니다.
 
 ### `ServiceContainerProtocol`
 
@@ -442,7 +468,7 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 - `check()`
 - `close()`
 
-`ServiceBundle`과 `ServiceRuntime` 모두 이 protocol을 충족합니다. 기존 `ServiceRuntime.require()`는 하위 호환성 때문에 유지되며 `get_client()`와 같은 동작을 합니다.
+`ServiceBundle`과 `ServiceRuntime` 모두 이 protocol을 충족합니다. `get_client()`는 client가 없으면 `ConfigError`를 발생시킵니다. `ServiceRuntime.require()`는 typed runtime 전용 조회 API로, 미선택과 미초기화를 각각 `ServiceNotSelectedError`, `ServiceNotInitializedError`로 구분합니다.
 
 ### 주요 예외 및 cleanup 계약
 
@@ -451,8 +477,9 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 | `load_service_configs()` | `ConfigError` | 클라이언트를 생성하지 않음 |
 | `ServiceClientWrapper.check()` | `ServiceClientWrapperError` | 자동 종료하지 않음 |
 | `check_all_services()` / `async_check_all_services()` | required 실패 시 `HealthCheckError` | 호출자가 lifecycle을 관리 |
-| `assemble_services()` | 설정/생성/startup healthcheck 예외 | startup healthcheck 실패 시 생성한 client를 닫고 원래 예외를 다시 발생 |
-| `assemble_service_runtime()` | 설정/생성/startup healthcheck 예외 | 이미 생성한 client를 best-effort로 닫고 원래 예외를 다시 발생 |
+| `assemble_services()` | 설정/생성/hook/startup healthcheck 예외 | 이미 생성한 client 종료를 시도하며 cleanup 실패는 원래 예외 note에 추가 |
+| `assemble_service_runtime()` 생성 단계 | 설정/생성 예외 | 이미 생성한 client를 닫고 cleanup 실패는 원래 예외 note에 추가 |
+| `assemble_service_runtime()` startup 단계 | healthcheck/overall timeout 예외 | `runtime.close()`를 시도하며, close도 실패하면 현재 구현에서는 `ServiceCloseError`가 원래 startup 예외를 대체할 수 있음 |
 | `async_close_service_clients()` | 종료 실패 시 `ServiceCloseError` | 나머지 client 종료를 계속 시도하고 전체 실패를 보존 |
 
 동기 `close_service_clients()`와 비동기 `async_close_service_clients()`는 모두 종료를 가능한 한 계속 시도하고, 하나 이상 실패하면 `ServiceCloseError.failures`에 전체 실패를 집계합니다.
@@ -511,6 +538,8 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 
 `error`와 민감한 `extra` 필드는 마스킹됩니다.
 
+`host`는 진단용 문자열로 그대로 저장되므로 credential이나 민감 query parameter가 포함된 URL/DSN을 전달하면 안 됩니다. generic `log_function_boundary()`도 예외 메시지를 별도로 마스킹하지 않으므로, 호출자는 예외를 발생시키기 전에 민감값을 제거하거나 `mask_sensitive_value()`를 적용해야 합니다.
+
 ### `configure_logging(*, level=None, log_path=None, force=False, env=None, env_key="DOCMESH_LOG_LEVEL") -> logging.Logger`
 
 루트 로거를 설정합니다.
@@ -525,7 +554,7 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 
 ## 6. Keycloak API
 
-### `KeycloakAuthService(config: KeycloakConfig, ...)`
+### `KeycloakAuthService(config: KeycloakConfig, *, http_client=None, verification_key=None, allowed_algorithms=None, logger=None, event_logger=None, timer=..., sleep=..., current_time=...)`
 
 Keycloak 토큰 획득과 JWT 검증을 담당합니다.
 
@@ -537,6 +566,8 @@ Keycloak 토큰 획득과 JWT 검증을 담당합니다.
 - `fetch_access_token(...) -> AccessTokenResult`
 - `extract_user_info(token: str) -> AuthenticatedUser`
 
+기본 `allowed_algorithms`는 `['HS256']`입니다. RS256 검증을 사용하려면 `allowed_algorithms=['RS256']` 또는 필요한 허용 목록을 명시합니다. `http_client`, clock/sleep/logger 인자는 테스트와 실행 환경 확장 hook입니다.
+
 ### `fetch_access_token(*, scope=None, username=None, password=None) -> AccessTokenResult`
 
 - 기본 grant type은 `password`이며 `client_credentials`도 명시적으로 선택할 수 있습니다.
@@ -544,6 +575,7 @@ Keycloak 토큰 획득과 JWT 검증을 담당합니다.
 - 두 입력 경로에도 username/password가 모두 갖춰지지 않으면 `KeycloakTokenConfigurationError`가 발생합니다.
 - 일시적 장애(`KeycloakTokenTemporaryError`)는 `config.max_retries + 1`번까지 재시도합니다.
 - 재시도 이벤트는 `build_service_log_event()` 형식으로 로깅됩니다.
+- 자격증명 누락은 `KeycloakTokenConfigurationError`, HTTP 400/401/403은 `KeycloakTokenAuthenticationError`, 408/429/5xx는 `KeycloakTokenTemporaryError`, 그 밖의 잘못된 응답은 `KeycloakTokenError`입니다. 자동 재시도 대상은 temporary 오류뿐입니다.
 
 ### `extract_user_info(token: str) -> AuthenticatedUser`
 

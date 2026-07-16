@@ -1,6 +1,6 @@
 # docmesh-py-core Configuration Guide
 
-이 문서는 현재 구현(`docmesh_py_core/config.py`, `function_logging.py`)을 기준으로 `docmesh-py-core`의 공개 환경변수 계약을 설명합니다.
+이 문서는 현재 구현(`settings.py`, `config_loading.py`, `config_diagnostics.py`, `service_factories.py`, `function_logging.py`)을 기준으로 `docmesh-py-core`의 공개 환경변수 계약을 설명합니다.
 
 목표는 세 가지입니다.
 
@@ -271,6 +271,7 @@
 - `LANGFUSE_ENABLED=false`이면 host/public_key/secret_key 없이도 설정 로딩이 가능합니다.
 - `LANGFUSE_ENABLED=true`일 때만 `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`가 필수입니다.
 - `LANGFUSE_ENVIRONMENT`가 비어 있으면 `CommonConfig().env` 값을 사용합니다.
+- `LANGFUSE_MAX_RETRIES`는 현재 설정 파싱과 검증에만 사용되며 기본 factory나 runtime defaults에는 자동 연결되지 않습니다. 소비 애플리케이션이 별도 retry 정책에 사용할 수 있습니다.
 - 기본 헬스체크는 `auth_check()`입니다.
 
 ### 3.8 NATS
@@ -314,6 +315,7 @@
 - `KEYCLOAK_CLIENT_PUBLIC=true`면 `KEYCLOAK_CLIENT_SECRET` 없이 로딩 가능
 - `KEYCLOAK_TOKEN_GRANT_TYPE=password`여도 설정 로딩 시 username/password는 필요 없음
 - 실제 호출에서는 함수 인자가 우선하고, 생략된 값은 config credential을 사용
+- Keycloak을 assembly startup healthcheck 대상으로 선택하면 factory가 `fetch_access_token()`을 호출합니다. 기본 password grant에서는 `KEYCLOAK_TOKEN_USERNAME`과 `KEYCLOAK_TOKEN_PASSWORD`가 모두 설정되어야 하며, 그렇지 않으면 설정 로딩 후 healthcheck 단계에서 실패합니다.
 
 #### PostgreSQL 저장소
 

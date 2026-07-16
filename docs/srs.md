@@ -67,6 +67,8 @@
 12. 비동기 runtime은 NATS를 포함한 서비스를 함께 조립하고 sync/async healthcheck 및 종료를 처리해야 한다.
 13. 비동기 healthcheck는 개별 timeout과 전체 timeout을 지원해야 한다.
 14. 비동기 runtime 생성 또는 startup healthcheck 실패 시 이미 생성된 클라이언트를 best-effort로 정리해야 한다.
+15. `RuntimePlan`은 하나 이상의 서비스를 선택하고 중복 선택, 빈 대안 그룹, 선택되지 않은 대안 서비스, 0 이하 healthcheck timeout을 조립 전에 거부해야 한다.
+16. runtime에 저장되는 동기 wrapper와 NATS builder는 `service_name`, `check()`, `close()`를 제공하는 `ServiceHandle` 계약을 충족해야 한다.
 
 ### FR-3. SQLite
 
@@ -96,7 +98,7 @@
 3. Keycloak의 영구 인증 오류는 자동 재시도하면 안 된다.
 4. Keycloak의 일시적 오류는 재시도 횟수와 지수 백오프로 처리할 수 있어야 한다.
 5. 연결/토큰 시도 결과를 구조화 로그 이벤트로 기록할 수 있어야 한다.
-6. 비밀번호, 토큰, Secret Key, DSN/URI 민감값은 로그와 예외에 기록하면 안 된다.
+6. 서비스 wrapper·healthcheck·구조화 이벤트의 `error` 및 민감 `extra` 필드처럼 라이브러리가 제어하는 경로에서는 비밀번호, 토큰, Secret Key, DSN/URI 민감값을 마스킹해야 한다. `host`와 generic 함수 예외 메시지는 자동 마스킹 대상이 아니므로 호출자가 secret-safe 값을 전달해야 한다.
 
 공개 오류 모델 최소 범위:
 
@@ -105,6 +107,10 @@
 - `HealthCheckError`
 - `KeycloakTokenConfigurationError`, `KeycloakTokenAuthenticationError`, `KeycloakTokenTemporaryError`, `KeycloakTokenError`
 - `TokenValidationError`
+- `InvalidRuntimePlanError`, `UnknownServiceError`
+- `ServiceLookupError`, `ServiceNotSelectedError`, `ServiceNotInitializedError`
+- `ServiceUnavailableError`, `StartupCheckError`
+- `ShutdownError`, `ServiceCloseError`
 
 ### FR-6. Keycloak 프로비저닝
 
@@ -144,7 +150,7 @@
 3. TLS 비활성화는 개발/테스트 환경으로 제한해야 한다.
 4. DSN/URI 출력 시 사용자명, 비밀번호, 토큰, 민감 Query Parameter를 마스킹해야 한다.
 5. 환경변수 원문을 디버그 로그에 출력하면 안 된다.
-6. Access Token, Refresh Token 원문을 로그/관측성 이벤트에 기록하면 안 된다.
+6. Access Token, Refresh Token 원문을 로그/관측성 이벤트에 기록하면 안 된다. 현재 `build_service_log_event()`의 `host`와 `log_function_boundary()`가 기록하는 예외 메시지는 자동 정제되지 않으므로 호출자 경계에서 제거해야 한다.
 7. production 계열 환경에서는 `KEYCLOAK_VERIFY_SSL=false`, `MINIO_SECURE=false`, `MILVUS_SECURE=false`를 허용하지 않아야 한다.
 
 ## 6. 비기능 요구사항
@@ -188,7 +194,7 @@
 9. JWT 사용자 정보 추출 및 오류 테스트
 10. JWKS TTL/rotation 테스트
 11. `configure_logging`, `retry_call`, `build_service_log_event` 테스트
-12. integration 실행 게이트(`DOCMESH_ENV=integration`) 계약 테스트
+12. pytest `integration` marker 기반 실행 선택 계약 테스트
 
 ## 8. 추적 요약
 
