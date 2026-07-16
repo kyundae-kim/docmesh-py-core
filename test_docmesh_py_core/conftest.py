@@ -165,13 +165,10 @@ def base_integration_env() -> dict[str, str]:
 
 def integration_service_env(service_name: str) -> dict[str, str]:
     env = base_integration_env()
-    common = integration_common_config()
-    env["DOCMESH_ENV"] = _stringify_env_value(common.env)
-    env["DOCMESH_HEALTHCHECK_ENABLED"] = _stringify_env_value(common.healthcheck_enabled)
     try:
         service_settings = INTEGRATION_SERVICE_CONFIG_CLASSES[service_name]()
     except ValidationError:
-        return env
+        pytest.skip(f"Integration service settings for {service_name} are not configured")
 
     service_settings_cls = type(service_settings)
     for field_name in service_settings_cls.model_fields:
