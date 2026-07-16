@@ -93,6 +93,8 @@ from docmesh_py_core import (
 
 > 위 목록은 `docmesh_py_core/__init__.py`의 `__all__` 기준입니다.
 
+`docmesh_py_core.config`와 `docmesh_py_core.factories`는 기존 import 경로를 보존하기 위한 호환 facade입니다. 신규 코드는 package root의 공개 API와 권장 assembly API를 사용하세요. facade 경로의 제거 일정은 없으며, 제거가 필요하면 별도 deprecation 주기와 major-version 변경으로 공지합니다.
+
 ### 공개 결과 및 오류 데이터 구조
 
 #### `AccessTokenResult`
@@ -150,7 +152,7 @@ from docmesh_py_core import (
 - `RuntimePlan`은 선택 서비스, required 정책, one-of 그룹과 `HealthcheckPolicy`를 하나의 immutable 객체로 검증합니다.
 - `ServiceRuntime.get(Service.X)`는 선택됐지만 초기화되지 않은 경우 `None`을 반환하고, `require(Service.X)`는 미선택과 미초기화를 각각 `ServiceNotSelectedError`, `ServiceNotInitializedError`로 구분합니다.
 
-기존 문자열 기반 `services`, `required`, `one_of` 및 개별 health 인자는 호환성을 위해 유지되지만 다음 릴리스부터 deprecated API로 표시되며 `DeprecationWarning`이 발생합니다. 새 코드에서는 `plan=`과 typed `Service`를 사용합니다. `plan`과 legacy 선택/health 인자를 한 호출에 혼합하면 `InvalidRuntimePlanError`가 발생합니다.
+기존 문자열 기반 `services`, `required`, `one_of` 및 개별 health 인자는 호환성을 위해 유지되지만 deprecated API이며 `DeprecationWarning`이 발생합니다. 새 코드에서는 `plan=`과 typed `Service`를 사용합니다. `diagnose_services()`와 `assemble_service_runtime()`의 legacy 선택/health 인자는 v0.4.0 제거를 목표로 하며, `plan`과 legacy 인자를 한 호출에 혼합하면 오류가 발생합니다.
 
 이 라이브러리는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
 
@@ -417,7 +419,7 @@ NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 
 
 NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 runtime API입니다. `await assemble_service_runtime(...)`으로 생성하며 `async with`를 지원합니다.
 
-`plan=None`으로 호출하는 기존 인자 방식은 deprecated이며 `DeprecationWarning`을 발생시킵니다. `services`, `required`, `one_of`, `check_on_startup`, `parallel_healthchecks`와 timeout 인자 대신 `RuntimePlan`을 `plan=`으로 전달하세요. 같은 계획은 `diagnose_services(env, plan=plan)`에도 재사용할 수 있으며, 해당 API의 legacy 선택 인자도 동일하게 deprecated입니다.
+`plan=None`으로 호출하는 기존 인자 방식은 deprecated이며 `DeprecationWarning`을 발생시킵니다. 이 legacy 인자들은 v0.4.0 제거를 목표로 합니다. `services`, `required`, `one_of`, `check_on_startup`, `parallel_healthchecks`와 timeout 인자 대신 `RuntimePlan`을 `plan=`으로 전달하세요. 같은 계획은 `diagnose_services(env, plan=plan)`에도 재사용할 수 있으며, 해당 API의 legacy 선택 인자도 동일한 제거 정책을 따릅니다.
 
 - sync/async health check를 한 API에서 실행
 - 개별 health check timeout과 전체 timeout 지원
@@ -537,7 +539,7 @@ Keycloak 토큰 획득과 JWT 검증을 담당합니다.
 
 ### `fetch_access_token(*, scope=None, username=None, password=None) -> AccessTokenResult`
 
-- 기본 grant type은 `client_credentials`입니다.
+- 기본 grant type은 `password`이며 `client_credentials`도 명시적으로 선택할 수 있습니다.
 - password grant는 함수 인자를 우선 사용하고, 생략된 값은 `config.token_username`, `config.token_password`에서 가져옵니다.
 - 두 입력 경로에도 username/password가 모두 갖춰지지 않으면 `KeycloakTokenConfigurationError`가 발생합니다.
 - 일시적 장애(`KeycloakTokenTemporaryError`)는 `config.max_retries + 1`번까지 재시도합니다.

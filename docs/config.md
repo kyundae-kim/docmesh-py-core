@@ -43,6 +43,8 @@
 
 `diagnose_services(env, plan=...)`은 동일한 `RuntimePlan`을 startup 전 검증에 재사용합니다. production으로 판정된 환경에서는 선택된 서비스의 placeholder secret 또는 예제/localhost endpoint를 `production_placeholder` issue로 보고합니다. issue에는 환경변수 키만 포함되고 원래 값은 포함되지 않습니다.
 
+`diagnose_services()`의 `services`/`required`/`one_of` legacy 인자는 deprecated이며 v0.4.0 제거를 목표로 합니다. 신규 코드는 `RuntimePlan`을 `plan=`으로 전달하세요. `assemble_service_runtime()`의 legacy 선택/health 인자도 같은 정책을 따릅니다.
+
 ### 설정값 적용 단계
 
 환경변수가 config model에 존재한다고 해서 모두 SDK 생성자에 직접 전달되는 것은 아닙니다.
@@ -159,7 +161,7 @@
 
 ### 3.2 PostgreSQL
 
-`POSTGRES_DSN`은 deprecated이며 향후 릴리스에서 제거될 예정입니다. 새 설정은 개별 연결 필드를 사용합니다.
+`POSTGRES_DSN`은 deprecated이며 v0.4.0 제거를 목표로 합니다. 새 설정과 catalog metadata는 개별 연결 필드를 우선합니다.
 
 | 환경변수 | 필수 | 기본값 | 설명 |
 | --- | --- | --- | --- |
@@ -315,15 +317,15 @@
 
 #### PostgreSQL 저장소
 
-둘 중 하나를 선택합니다.
+개별 필드 방식을 사용합니다.
 
-1. DSN 방식
-   - `POSTGRES_DSN`
-2. 개별 필드 방식
+1. 권장 개별 필드 방식
    - `POSTGRES_HOST`
    - `POSTGRES_DB`
    - `POSTGRES_USER`
    - `POSTGRES_PASSWORD`
+2. deprecated 호환 방식
+   - `POSTGRES_DSN` (v0.4.0 제거 목표)
 
 #### SQLite 저장소
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import get_type_hints
 from unittest.mock import Mock
 
 import pytest
@@ -42,3 +43,9 @@ def test_service_bundle_owns_and_closes_selected_clients():
     assert bundle.get_client(Service.SQLITE) is wrapper
     bundle.close()
     client.close.assert_called_once_with()
+
+
+def test_service_bundle_get_client_accepts_typed_or_string_service_keys():
+    annotation = get_type_hints(ServiceBundle.get_client)["service"]
+
+    assert annotation == Service | str

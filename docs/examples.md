@@ -144,6 +144,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 ```
 
+신규 비동기 조립 코드는 위처럼 `RuntimePlan`을 `plan=`으로 전달합니다. `assemble_service_runtime()`의 문자열 기반 `services`/`required`/`one_of` 및 개별 health 인자는 deprecated이며 v0.4.0 제거를 목표로 합니다. 사전 진단에도 같은 plan을 `diagnose_services(env, plan=plan)` 형태로 재사용할 수 있습니다.
+
 ## 3. 필요한 서비스만 선택 로딩하는 예시
 
 ```python

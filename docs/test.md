@@ -79,7 +79,12 @@
 
 권장 테스트 파일:
 
-- `test_docmesh_py_core/test_config.py`
+- `test_docmesh_py_core/test_settings.py`
+- `test_docmesh_py_core/test_settings_contracts.py`
+- `test_docmesh_py_core/test_config_loading.py`
+- `test_docmesh_py_core/test_config_loading_contracts.py`
+- `test_docmesh_py_core/test_config_diagnostics.py`
+- `test_docmesh_py_core/test_config_diagnostics_contracts.py`
 - `test_docmesh_py_core/test_env_example.py`
 
 ### 서비스 factory / builder
@@ -111,7 +116,15 @@
 
 권장 테스트 파일:
 
-- `test_docmesh_py_core/test_factories.py`
+- `test_docmesh_py_core/test_service_clients.py`
+- `test_docmesh_py_core/test_service_clients_contracts.py`
+- `test_docmesh_py_core/test_service_factories.py`
+- `test_docmesh_py_core/test_service_factories_contracts.py`
+- `test_docmesh_py_core/test_service_catalog.py`
+- `test_docmesh_py_core/test_service_containers.py`
+- `test_docmesh_py_core/test_service_containers_contracts.py`
+- `test_docmesh_py_core/test_service_assembly.py`
+- `test_docmesh_py_core/test_service_assembly_contracts.py`
 
 ### health check 집계
 
@@ -242,9 +255,19 @@ DOCMESH_ENV=integration uv run pytest -q test_docmesh_py_core/test_integration_s
 ```text
 test_docmesh_py_core/
 ├── conftest.py
-├── test_config.py
+├── test_settings.py
+├── test_settings_contracts.py
+├── test_config_loading.py
+├── test_config_loading_contracts.py
+├── test_config_diagnostics.py
+├── test_config_diagnostics_contracts.py
 ├── test_env_example.py
-├── test_factories.py
+├── test_service_clients.py
+├── test_service_factories.py
+├── test_service_catalog.py
+├── test_service_containers.py
+├── test_service_assembly.py
+├── test_public_api_contract.py
 ├── test_function_logging.py
 ├── test_health.py
 ├── test_integration_services.py
@@ -279,7 +302,7 @@ test_docmesh_py_core/
 
 ```bash
 uv run pytest -q test_docmesh_py_core
-uv run pytest -q test_docmesh_py_core/test_factories.py
+uv run pytest -q test_docmesh_py_core/test_service_assembly.py test_docmesh_py_core/test_service_factories.py
 uv run pytest -q test_docmesh_py_core/test_keycloak.py
 uv run pytest -q -m "not integration"
 DOCMESH_ENV=integration uv run pytest -q -m integration

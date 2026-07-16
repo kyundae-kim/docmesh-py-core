@@ -52,6 +52,22 @@ def test_postgres_documentation_and_examples_prefer_individual_connection_fields
     assert "POSTGRES_DSN`은 deprecated" in config_guide
 
 
+def test_legacy_and_compatibility_documentation_has_an_explicit_removal_policy():
+    srs = (PROJECT_ROOT / "docs" / "srs.md").read_text(encoding="utf-8")
+    api_reference = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_guide = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "기본 Grant는 `password`" in srs
+    assert "`client_credentials` grant도 명시적으로 지원" in srs
+    assert "v0.4.0" in api_reference
+    assert "v0.4.0" in config_guide
+    assert "RuntimePlan" in examples
+    assert "호환 facade" in api_reference
+    assert "호환 facade" in readme
+
+
 def test_test_guide_example_structure_has_dedicated_security_and_provisioning_files():
     security_test = PROJECT_ROOT / "test_docmesh_py_core" / "test_security.py"
     provisioning_test = PROJECT_ROOT / "test_docmesh_py_core" / "test_keycloak_provisioning.py"
@@ -295,9 +311,15 @@ def test_integration_examples_use_service_specific_keycloak_loader_and_scoped_se
 def test_non_integration_test_modules_declare_documented_pytest_slices():
 
     expected_module_markers = {
-        'test_config.py': 'pytestmark = [pytest.mark.unit]',
+        'test_settings_contracts.py': 'pytestmark = [pytest.mark.unit]',
+        'test_config_loading_contracts.py': 'pytestmark = [pytest.mark.unit]',
+        'test_config_diagnostics_contracts.py': 'pytestmark = [pytest.mark.unit]',
+        'test_integration_config_contracts.py': 'pytestmark = [pytest.mark.unit]',
         'test_env_example.py': 'pytestmark = [pytest.mark.unit]',
-        'test_factories.py': 'pytestmark = [pytest.mark.unit]',
+        'test_service_clients_contracts.py': 'pytestmark = [pytest.mark.unit]',
+        'test_service_factories_contracts.py': 'pytestmark = [pytest.mark.unit]',
+        'test_service_containers_contracts.py': 'pytestmark = [pytest.mark.unit]',
+        'test_service_assembly_contracts.py': 'pytestmark = [pytest.mark.unit]',
         'test_health.py': 'pytestmark = [pytest.mark.unit, pytest.mark.health]',
         'test_keycloak.py': 'pytestmark = [pytest.mark.unit, pytest.mark.keycloak]',
         'test_observability.py': 'pytestmark = [pytest.mark.unit]',

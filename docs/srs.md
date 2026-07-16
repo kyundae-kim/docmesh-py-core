@@ -118,8 +118,8 @@
 ### FR-7. Keycloak 토큰 획득
 
 1. OIDC Token Endpoint로 Access Token을 획득해야 한다.
-2. 기본 Grant는 `client_credentials`여야 한다.
-3. 명시적 설정 시 `password` grant를 허용할 수 있어야 한다.
+2. 기본 Grant는 `password`여야 한다.
+3. `client_credentials` grant도 명시적으로 지원해야 한다.
 4. 선택적 `scope` 전달을 지원해야 한다.
 5. 응답은 최소한 Access Token, Token Type, Expires In을 포함해야 한다.
 6. 실패 시 설정 오류, 인증 실패, 일시적 오류를 구분해야 한다.

@@ -22,13 +22,37 @@ ValueT = TypeVar("ValueT")
 
 
 def _normalize_service_mapping(
-    values: Mapping[Service | str, ClientT] | None,
-) -> dict[Service, ClientT]:
+    values: Mapping[Service | str, ValueT] | None,
+) -> dict[Service, ValueT]:
     """Normalize service-keyed extension hooks at the public API boundary."""
     return {
         Service.parse(service): value
         for service, value in (values or {}).items()
     }
+
+
+def _create_service_client(
+    service: Service,
+    descriptor: ServiceDescriptor[Any],
+    config: Any,
+    *,
+    engine_options: Mapping[str, Mapping[str, Any]],
+    factory_overrides: Mapping[Service, Callable[[Any], Any]],
+) -> Any:
+    """Create one selected client through the shared assembly path."""
+    if service in factory_overrides:
+        return factory_overrides[service](config)
+    if service == Service.POSTGRES:
+        return create_postgres_client(
+            config,
+            engine_options=engine_options.get(Service.POSTGRES.value),
+        )
+    if service == Service.SQLITE:
+        return create_sqlite_client(
+            config,
+            engine_options=engine_options.get(Service.SQLITE.value),
+        )
+    return descriptor.factory(config)
 
 
 @log_function_boundary()
@@ -64,7 +88,7 @@ async def assemble_service_runtime(
     if plan is None:
         warnings.warn(
             'Legacy assemble_service_runtime() arguments are deprecated and will '
-            'be removed in a future release; pass a RuntimePlan via plan= instead',
+            'be removed in v0.4.0; pass a RuntimePlan via plan= instead',
             DeprecationWarning,
             stacklevel=2,
         )
@@ -100,15 +124,13 @@ async def assemble_service_runtime(
             if service not in selected_services:
                 continue
             config = getattr(configs, service.value)
-            if service in overrides:
-                client = overrides[service](config)
-            elif service == Service.POSTGRES:
-                client = create_postgres_client(config, engine_options=options.get('postgres'))
-            elif service == Service.SQLITE:
-                client = create_sqlite_client(config, engine_options=options.get('sqlite'))
-            else:
-                factory = globals()[descriptor.factory.__name__]
-                client = factory(config)
+            client = _create_service_client(
+                service,
+                descriptor,
+                config,
+                engine_options=options,
+                factory_overrides=overrides,
+            )
             if client is not None:
                 clients[service] = client
     except Exception as exc:
@@ -152,10 +174,11 @@ def assemble_services(
 ) -> ServiceBundle:
     """Assemble synchronous services and own their health and shutdown lifecycle."""
     configs = load_available_service_configs(env, services=services)
-    selected_services = validate_service_requirements(configs, required=required, one_of=one_of)
+    selected_names = validate_service_requirements(configs, required=required, one_of=one_of)
+    selected_services = frozenset(Service.parse(service) for service in selected_names)
     unsupported = [
         descriptor for service, descriptor in SERVICE_CATALOG.items()
-        if service.value in selected_services and not descriptor.supports_sync_runtime
+        if service in selected_services and not descriptor.supports_sync_runtime
     ]
     if unsupported:
         descriptor = unsupported[0]
@@ -174,19 +197,16 @@ def assemble_services(
     try:
         for service, descriptor in SERVICE_CATALOG.items():
             service_name = service.value
-            if service_name not in selected_services:
+            if service not in selected_services:
                 continue
             config = getattr(configs, service_name)
-            client: ServiceClientWrapper[Any] | None
-            if service in overrides:
-                client = overrides[service](config)
-            elif service == Service.POSTGRES:
-                client = create_postgres_client(config, engine_options=options.get('postgres'))
-            elif service == Service.SQLITE:
-                client = create_sqlite_client(config, engine_options=options.get('sqlite'))
-            else:
-                factory = globals()[descriptor.factory.__name__]
-                client = factory(config)
+            client: ServiceClientWrapper[Any] | None = _create_service_client(
+                service,
+                descriptor,
+                config,
+                engine_options=options,
+                factory_overrides=overrides,
+            )
             if client is not None:
                 if service in healthchecks:
                     client.healthcheck = healthchecks[service]
@@ -202,8 +222,10 @@ def assemble_services(
     bundle = ServiceBundle(
         configs=configs,
         clients=clients,
-        selected_services=selected_services,
-        required_services=frozenset(service.lower() for service in (required or set())),
+        selected_services=frozenset(service.value for service in selected_services),
+        required_services=frozenset(
+            Service.parse(service).value for service in (required or set())
+        ),
     )
     if check_on_startup:
         try:

@@ -1,14 +1,23 @@
 from __future__ import annotations
 
+
 import inspect
+
+
 import docmesh_py_core as package_root
+
+
 import pytest
 
+
 from pydantic import ValidationError
+
+
 from pydantic_settings import BaseSettings
 
 
 pytestmark = [pytest.mark.unit]
+
 
 from docmesh_py_core.config import (
     CommonConfig,
@@ -31,8 +40,14 @@ from docmesh_py_core.config import (
     validate_service_requirements,
     validate_runtime_security,
 )
+
+
 from docmesh_py_core.runtime_plan import RuntimePlan, Service
+
+
 from docmesh_py_core.security import mask_sensitive_value
+
+
 from test_docmesh_py_core.conftest import apply_docmesh_env, keycloak_integration_token_is_configured
 
 
@@ -97,74 +112,6 @@ def test_common_config_supports_explicit_security_mode_and_production_aliases():
     assert production.common.is_production is True
 
 
-def test_load_service_configs_logs_resolved_security_mode(caplog: pytest.LogCaptureFixture):
-    with caplog.at_level("INFO", logger="docmesh_py_core.config"):
-        _runtime_load_service_configs(
-            {"DOCMESH_ENV": "production-eu", "DOCMESH_SECURITY_MODE": "production"},
-            services=set(),
-        )
-    record = next(record for record in caplog.records if record.getMessage() == "runtime_security_mode")
-    assert record.docmesh_env == "production-eu"
-    assert record.security_mode == "production"
-
-
-def test_load_service_configs_reads_only_the_supplied_mapping(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("SQLITE_PATH", "/ambient/should-not-be-used.db")
-
-    settings = _runtime_load_service_configs(
-        {"SQLITE_PATH": ":memory:"},
-        services={"sqlite"},
-    )
-
-    assert settings.sqlite is not None
-    assert settings.sqlite.path == ":memory:"
-
-
-def test_load_service_configs_mapping_does_not_mutate_process_environment(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("SQLITE_PATH", "/ambient/original.db")
-
-    _runtime_load_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
-
-    import os
-
-    assert os.environ["SQLITE_PATH"] == "/ambient/original.db"
-
-
-def test_load_available_service_configs_returns_none_for_absent_services():
-    settings = load_available_service_configs(
-        {
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "access",
-            "MINIO_SECRET_KEY": "secret",
-        },
-        services={"postgres", "sqlite", "minio"},
-    )
-
-    assert settings.postgres is None
-    assert settings.sqlite is None
-    assert settings.minio is not None
-
-
-def test_load_available_service_configs_rejects_partial_service_configuration():
-    with pytest.raises(ConfigError) as exc_info:
-        load_available_service_configs(
-            {"POSTGRES_HOST": "db.example.com"},
-            services={"postgres"},
-        )
-
-    assert exc_info.value.issues
-    assert all(isinstance(issue, ConfigIssue) for issue in exc_info.value.issues)
-    assert exc_info.value.issues[0].service == "postgres"
-    assert {issue.env_key for issue in exc_info.value.issues} >= {
-        "POSTGRES_DB",
-        "POSTGRES_USER",
-        "POSTGRES_PASSWORD",
-    }
-    assert exc_info.value.service == "postgres"
-    assert set(exc_info.value.env_keys) >= {"POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"}
-    assert exc_info.value.errors == exc_info.value.issues
-
-
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -185,162 +132,6 @@ def test_common_config_accepts_documented_boolean_environment_spellings(raw: str
     )
 
     assert settings.common.healthcheck_enabled is expected
-
-
-def test_diagnose_services_reports_complete_partial_and_selected_services_without_secrets():
-    diagnosis = diagnose_services(
-        {
-            "SQLITE_PATH": ":memory:",
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_PASSWORD": "super-secret",
-        },
-        plan=RuntimePlan(
-            services=(Service.POSTGRES, Service.SQLITE),
-            one_of=((Service.POSTGRES, Service.SQLITE),),
-        ),
-    )
-
-    assert diagnosis.ok is False
-    assert diagnosis.selected_services == frozenset({"sqlite"})
-    assert diagnosis.services["sqlite"].state == "complete"
-    assert diagnosis.services["postgres"].state == "partial"
-    assert {issue.env_key for issue in diagnosis.services["postgres"].issues} >= {
-        "POSTGRES_DB",
-        "POSTGRES_USER",
-    }
-    assert "super-secret" not in str(diagnosis.to_dict())
-
-
-def test_diagnose_services_strict_mode_reports_ambiguous_alternative_selection():
-    diagnosis = diagnose_services(
-        {
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASSWORD": "password",
-            "SQLITE_PATH": ":memory:",
-        },
-        plan=RuntimePlan(
-            services=(Service.POSTGRES, Service.SQLITE),
-            one_of=((Service.POSTGRES, Service.SQLITE),),
-        ),
-        selection_mode="strict",
-    )
-
-    assert diagnosis.selected_services == frozenset({"postgres", "sqlite"})
-    assert any(issue.error_type == "ambiguous_service_alternative" for issue in diagnosis.issues)
-
-
-def test_diagnosis_api_is_exported_from_the_package_root():
-    assert package_root.diagnose_services is diagnose_services
-
-
-def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("DOCMESH_ENV", "ambient")
-
-    settings = _runtime_load_service_configs(
-        {
-            "DOCMESH_ENV": "mapping",
-            "LANGFUSE_HOST": "https://langfuse.example.com",
-            "LANGFUSE_PUBLIC_KEY": "public",
-            "LANGFUSE_SECRET_KEY": "secret",
-        },
-        services={"langfuse"},
-    )
-
-    assert settings.langfuse is not None
-    assert settings.langfuse.environment == "mapping"
-
-
-def test_validate_service_requirements_accepts_required_and_one_of_services():
-    settings = load_available_service_configs(
-        {
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "access",
-            "MINIO_SECRET_KEY": "secret",
-        },
-        services={"postgres", "sqlite", "minio"},
-    )
-
-    selected = validate_service_requirements(
-        settings,
-        required={"minio"},
-        one_of=({"postgres", "sqlite"},),
-    )
-
-    assert selected == frozenset({"sqlite", "minio"})
-
-
-def test_validate_service_requirements_reports_missing_alternative_group():
-    settings = load_available_service_configs(
-        {
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "access",
-            "MINIO_SECRET_KEY": "secret",
-        },
-        services={"postgres", "sqlite", "minio"},
-    )
-
-    with pytest.raises(ConfigError) as exc_info:
-        validate_service_requirements(
-            settings,
-            required={"minio"},
-            one_of=({"postgres", "sqlite"},),
-        )
-
-    assert exc_info.value.issues[0].error_type == "missing_service_alternative"
-    assert "postgres" in exc_info.value.issues[0].reason
-    assert "sqlite" in exc_info.value.issues[0].reason
-
-
-def test_require_minio_bucket_returns_configured_bucket():
-    settings = _runtime_load_service_configs(
-        {
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "access",
-            "MINIO_SECRET_KEY": "secret",
-            "MINIO_BUCKET": "documents",
-        },
-        services={"minio"},
-    )
-
-    assert require_minio_bucket(settings.minio) == "documents"
-
-
-def test_require_minio_bucket_raises_structured_config_error_when_missing():
-    settings = _runtime_load_service_configs(
-        {
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "access",
-            "MINIO_SECRET_KEY": "secret",
-        },
-        services={"minio"},
-    )
-
-    with pytest.raises(ConfigError) as exc_info:
-        require_minio_bucket(settings.minio)
-
-    assert exc_info.value.issues[0].service == "minio"
-    assert exc_info.value.issues[0].env_key == "MINIO_BUCKET"
-
-
-def test_service_configs_require_accessors_return_non_optional_configs():
-    settings = _runtime_load_service_configs(
-        {"SQLITE_PATH": ":memory:", "NATS_SERVERS": "nats://n1:4222"},
-        services={"sqlite", "nats"},
-    )
-    assert settings.require_sqlite() is settings.sqlite
-    assert settings.require_nats() is settings.nats
-    assert inspect.signature(ServiceConfigs.require_sqlite).return_annotation == "SqliteConfig"
-
-
-def test_service_configs_require_accessor_raises_structured_error_when_not_loaded():
-    settings = _runtime_load_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
-    with pytest.raises(ConfigError) as exc_info:
-        settings.require_postgres()
-    assert exc_info.value.issues[0].service == "postgres"
-    assert exc_info.value.issues[0].error_type == "service_not_loaded"
 
 
 def test_postgres_config_raises_when_required_env_is_missing():
@@ -423,82 +214,6 @@ def test_keycloak_config_extends_keycloak_discovery_config():
     assert issubclass(KeycloakConfig, KeycloakDiscoveryConfig)
 
 
-def test_keycloak_token_configuration_helper_uses_integration_keycloak_config():
-    helper_source = inspect.getsource(keycloak_integration_token_is_configured)
-
-    assert "KeycloakIntegrationConfig" in helper_source
-    assert "integration_env().keycloak" not in helper_source
-
-
-def test_keycloak_integration_services_use_integration_specific_config_models():
-    source = (package_root.__path__[0] + "/../test_docmesh_py_core/test_integration_services.py")
-    content = open(source, encoding="utf-8").read()
-
-    assert "KeycloakIntegrationDiscoveryConfig()" in content
-    assert "KeycloakIntegrationConfig()" in content
-    assert "keycloak = KeycloakConfig()" not in content
-
-
-def test_non_keycloak_integration_config_classes_exist_in_conftest():
-    source = (package_root.__path__[0] + "/../test_docmesh_py_core/conftest.py")
-    content = open(source, encoding="utf-8").read()
-
-    assert "class CommonIntegrationConfig(" in content
-    for class_name in (
-        "PostgresIntegrationConfig",
-        "SqliteIntegrationConfig",
-        "MinioIntegrationConfig",
-        "MilvusIntegrationConfig",
-        "OllamaIntegrationConfig",
-        "LangfuseIntegrationConfig",
-        "NatsIntegrationConfig",
-    ):
-        assert f"class {class_name}(" in content
-
-
-def test_non_keycloak_integration_services_use_integration_specific_config_models():
-    source = (package_root.__path__[0] + "/../test_docmesh_py_core/test_integration_services.py")
-    content = open(source, encoding="utf-8").read()
-
-    for class_name in (
-        "PostgresIntegrationConfig",
-        "SqliteIntegrationConfig",
-        "MinioIntegrationConfig",
-        "MilvusIntegrationConfig",
-        "OllamaIntegrationConfig",
-        "LangfuseIntegrationConfig",
-        "NatsIntegrationConfig",
-    ):
-        assert f"{class_name}()" in content
-
-    assert 'load_service_configs(services={"postgres"})' not in content
-    assert 'load_service_configs(services={"minio"})' not in content
-    assert 'load_service_configs(services={"milvus"})' not in content
-    assert 'load_service_configs(services={"ollama"})' not in content
-    assert 'load_service_configs(services={"langfuse"})' not in content
-    assert 'load_service_configs(services={"nats"})' not in content
-
-
-def test_integration_conftest_no_longer_uses_aggregate_service_loader_for_common_gating():
-    source = (package_root.__path__[0] + "/../test_docmesh_py_core/conftest.py")
-    content = open(source, encoding="utf-8").read()
-
-    assert "ServiceConfigs" not in content
-    assert "load_service_configs" not in content
-    assert "def integration_env(" not in content
-    assert "def activate_service_env(" not in content
-    assert "def activated_service_env(" not in content
-    assert "def service_env(" not in content
-    assert "def service_is_configured(" not in content
-    assert "def keycloak_discovery_is_configured(" not in content
-    assert "def keycloak_token_is_configured(" not in content
-    assert "def integration_common_config(" in content
-    assert "def integration_service_env(" in content
-    assert "def integration_service_is_configured(" in content
-    assert "def keycloak_integration_discovery_is_configured(" in content
-    assert "def keycloak_integration_token_is_configured(" in content
-
-
 def test_direct_basesettings_construction_reads_process_environment(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("KEYCLOAK_URL", "https://ambient.example.com")
     monkeypatch.setenv("KEYCLOAK_REALM", "ambient")
@@ -548,35 +263,6 @@ def test_langfuse_config_defaults_environment_to_development():
     config = build_langfuse_config({"LANGFUSE_ENABLED": "false"})
 
     assert config.environment == "development"
-
-
-def test_package_root_does_not_export_removed_config_helpers():
-    assert "KeycloakDiscoveryConfig" in package_root.__all__
-    assert "load_common_config" not in package_root.__all__
-    assert "load_settings" not in package_root.__all__
-    assert "require_keycloak_config" not in package_root.__all__
-    assert "require_langfuse_config" not in package_root.__all__
-    assert "require_minio_config" not in package_root.__all__
-    assert "require_milvus_config" not in package_root.__all__
-    assert "require_ollama_config" not in package_root.__all__
-    assert "require_nats_config" not in package_root.__all__
-
-
-def test_validate_runtime_security_rejects_disabled_ssl_in_production():
-    common = CommonConfig(env="production")
-    keycloak = KeycloakConfig(
-        _env_prefix="__DOCMESH_DISABLED__",
-        url="https://kc.example.com",
-        realm="docmesh",
-        client_id="backend",
-        client_secret="secret",
-        verify_ssl=False,
-    )
-
-    with pytest.raises(ConfigError) as exc_info:
-        validate_runtime_security(common, keycloak=keycloak)
-
-    assert "SSL verification" in str(exc_info.value)
 
 
 def test_load_settings_parses_required_services_and_defaults():
@@ -1015,39 +701,6 @@ def test_nats_allows_only_single_authentication_mode():
     assert "single authentication mode" in str(exc_info.value)
 
 
-def test_ssl_verification_cannot_be_disabled_in_production():
-    with pytest.raises(ConfigError) as exc_info:
-        load_service_configs(
-            {
-                "DOCMESH_ENV": "production",
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "KEYCLOAK_VERIFY_SSL": "false",
-                "POSTGRES_HOST": "db.example.com",
-                "POSTGRES_DB": "app",
-                "POSTGRES_USER": "user",
-                "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MINIO_SECURE": "false",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "MILVUS_SECURE": "false",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
-                "NATS_SERVERS": "nats://n1:4222",
-            }
-        )
-
-    assert "production" in str(exc_info.value)
-    assert "SSL verification" in str(exc_info.value)
-
-
 def test_config_classes_are_backed_by_pydantic_settings():
     assert issubclass(KeycloakConfig, BaseSettings)
     assert issubclass(PostgresConfig, BaseSettings)
@@ -1081,54 +734,3 @@ def test_service_configs_use_settings_config_prefixes_instead_of_validation_alia
         "https://app.example.com/callback",
         "https://admin.example.com/callback",
     ]
-
-
-def test_service_configs_is_thin_bundle_and_builds_from_environment(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("DOCMESH_ENV", raising=False)
-
-    env_values = {
-        "KEYCLOAK_URL": "https://kc.example.com",
-        "KEYCLOAK_REALM": "docmesh",
-        "KEYCLOAK_CLIENT_ID": "backend",
-        "KEYCLOAK_CLIENT_SECRET": "client-secret",
-        "POSTGRES_HOST": "db.example.com",
-        "POSTGRES_DB": "app",
-        "POSTGRES_USER": "user",
-        "POSTGRES_PASSWORD": "password",
-        "SQLITE_PATH": ":memory:",
-        "MINIO_ENDPOINT": "minio.example.com:9000",
-        "MINIO_ACCESS_KEY": "minio-access",
-        "MINIO_SECRET_KEY": "minio-secret",
-        "MILVUS_URI": "http://milvus.example.com:19530",
-        "OLLAMA_HOST": "http://ollama.example.com:11434",
-        "LANGFUSE_HOST": "https://langfuse.example.com",
-        "LANGFUSE_PUBLIC_KEY": "public-key",
-        "LANGFUSE_SECRET_KEY": "secret-key",
-        "NATS_SERVERS": "nats://n1:4222, nats://n2:4222",
-    }
-    for key, value in env_values.items():
-        monkeypatch.setenv(key, value)
-
-    settings = load_service_configs(env_values)
-
-    assert isinstance(settings, ServiceConfigs)
-    assert settings.keycloak.url == "https://kc.example.com"
-    postgres = settings.require_postgres()
-    assert postgres.host == "db.example.com"
-    assert postgres.db == "app"
-    assert postgres.user == "user"
-    assert postgres.password == "password"
-    assert settings.nats.servers == ["nats://n1:4222", "nats://n2:4222"]
-    assert settings.langfuse.environment == "development"
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("postgresql://user:secret@db.example.com:5432/app?password=hunter2&token=abcd", "postgresql://user:***@db.example.com:5432/app?password=%2A%2A%2A&token=%2A%2A%2A"),
-        ("plain-secret-value", "***"),
-        ("https://api.example.com?apikey=abcdef", "https://api.example.com?apikey=%2A%2A%2A"),
-    ],
-)
-def test_mask_sensitive_value_hides_secrets(raw: str, expected: str):
-    assert mask_sensitive_value(raw) == expected

@@ -51,6 +51,8 @@ uv sync
 
 이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
 
+기존 `docmesh_py_core.config`와 `docmesh_py_core.factories` 모듈은 import 호환성을 위한 호환 facade입니다. 신규 코드는 package root에서 공개 API를 import하고, 비동기 조립에는 typed `RuntimePlan`을 사용하세요. `diagnose_services()`와 `assemble_service_runtime()`의 legacy 선택 인자는 v0.4.0 제거를 목표로 합니다.
+
 - 애플리케이션 startup/shutdown에서 서비스 lifecycle을 관리할 때는 `assemble_services()` 또는 `assemble_service_runtime()`을 먼저 선택합니다.
 - Keycloak 인증처럼 특정 기능만 사용하거나, CLI·배치·테스트에서 SDK 옵션과 lifecycle을 직접 제어해야 할 때만 서비스별 config/factory API를 사용합니다.
 

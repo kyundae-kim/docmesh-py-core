@@ -47,7 +47,7 @@ def diagnose_services(
     else:
         warnings.warn(
             'Legacy diagnose_services() arguments are deprecated and will be '
-            'removed in a future release; pass a RuntimePlan via plan= instead',
+            'removed in v0.4.0; pass a RuntimePlan via plan= instead',
             DeprecationWarning,
             stacklevel=2,
         )

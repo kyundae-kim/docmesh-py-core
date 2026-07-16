@@ -11,6 +11,7 @@ from .config import ServiceConfigs
 from .error_utils import exception_reason_code
 from .errors import ServiceUnavailableError
 from .function_logging import log_function_boundary
+from .runtime_plan import Service
 from .security import mask_sensitive_value
 
 
@@ -43,7 +44,7 @@ class ServiceContainerProtocol(Protocol):
     @property
     def selected_services(self) -> frozenset[str]: ...
 
-    def get_client(self, service: str) -> Any: ...
+    def get_client(self, service: Service | str) -> Any: ...
     def check(self, **kwargs: Any) -> Any: ...
     def close(self) -> Any: ...
 

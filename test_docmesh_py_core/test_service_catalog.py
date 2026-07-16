@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from docmesh_py_core import factories
+from docmesh_py_core.runtime_plan import Service
 from docmesh_py_core.service_catalog import SERVICE_CATALOG, ServiceDescriptor
 from docmesh_py_core.settings import SERVICE_CONFIG_TYPES
 
@@ -23,3 +24,13 @@ def test_catalog_and_settings_registry_cover_the_same_services():
         descriptor.config_type is SERVICE_CONFIG_TYPES[service]
         for service, descriptor in SERVICE_CATALOG.items()
     )
+
+
+def test_postgres_catalog_prefers_individual_fields_and_marks_dsn_as_deprecated():
+    requirements = {
+        requirement.key: requirement
+        for requirement in SERVICE_CATALOG[Service.POSTGRES].required_environment()
+    }
+
+    assert {"POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"}.issubset(requirements)
+    assert "deprecated" in (requirements["POSTGRES_DSN"].required_when or "")

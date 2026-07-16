@@ -51,8 +51,8 @@ class ServiceBundle:
         return {service: client.check for service, client in self.clients.items()}
 
     @log_function_boundary()
-    def get_client(self, service: str) -> ServiceClientWrapper[Any]:
-        normalized = service.lower()
+    def get_client(self, service: Service | str) -> ServiceClientWrapper[Any]:
+        normalized = service.value if isinstance(service, Service) else service.lower()
         if normalized not in self.clients:
             raise ConfigError(f'Service client is not available: {normalized}')
         return self.clients[normalized]
@@ -91,7 +91,7 @@ class ServiceRuntime:
 
     @property
     @log_function_boundary()
-    def checks(self) -> dict[str, HealthCheck]:
+    def checks(self) -> dict[Service, HealthCheck]:
         return {
             service: client.check
             for service, client in self.clients.items()
@@ -137,8 +137,8 @@ class ServiceRuntime:
     @log_function_boundary()
     async def check(self, *, parallel: bool = False, timeout_seconds: float | None = None, overall_timeout_seconds: float | None = None) -> HealthCheckResult:
         return await async_check_all_services(
-            self.checks,
-            required_services=set(self.required_services),
+            {service.value: check for service, check in self.checks.items()},
+            required_services={service.value for service in self.required_services},
             parallel=parallel,
             timeout_seconds=timeout_seconds,
             overall_timeout_seconds=overall_timeout_seconds,
