@@ -84,16 +84,7 @@ def check_all_services(service_checks: Mapping[str, CheckFn], *, required_servic
                     required=service_name in required_services, timer=timer,
                 ))
         completed = [future.result() for future in futures]
-    statuses = [status for status, _ in completed]
-    result = HealthCheckResult(ok=all(status.ok for status in statuses), services=statuses)
-    failed_required = [status for status in statuses if status.required and not status.ok]
-    if failed_required:
-        first_status = failed_required[0]
-        first_cause = next((exc for status, exc in completed if status is first_status), None)
-        if first_cause is not None:
-            raise HealthCheckError(first_status, result=result) from first_cause
-        raise HealthCheckError(first_status, result=result)
-    return result
+    return _finalize_health_result(completed)
 
 
 @log_function_boundary()
@@ -124,20 +115,26 @@ async def async_check_all_services(
                     name, check, required=name in required,
                     timer=timer, timeout_seconds=timeout_seconds,
                 ))
-        statuses = [status for status, _ in completed]
-        result = HealthCheckResult(ok=all(status.ok for status in statuses), services=statuses)
-        failed_required = [status for status in statuses if status.required and not status.ok]
-        if failed_required:
-            first_status = failed_required[0]
-            first_cause = next((exc for status, exc in completed if status is first_status), None)
-            if first_cause is not None:
-                raise HealthCheckError(first_status, result=result) from first_cause
-            raise HealthCheckError(first_status, result=result)
-        return result
+        return _finalize_health_result(completed)
 
     if overall_timeout_seconds is None:
         return await run_all()
     return await asyncio.wait_for(run_all(), timeout=overall_timeout_seconds)
+
+
+def _finalize_health_result(
+    completed: list[tuple[ServiceHealthStatus, Exception | None]],
+) -> HealthCheckResult:
+    statuses = [status for status, _ in completed]
+    result = HealthCheckResult(ok=all(status.ok for status in statuses), services=statuses)
+    failed_required = [status for status in statuses if status.required and not status.ok]
+    if not failed_required:
+        return result
+    first_status = failed_required[0]
+    first_cause = next((exc for status, exc in completed if status is first_status), None)
+    if first_cause is not None:
+        raise HealthCheckError(first_status, result=result) from first_cause
+    raise HealthCheckError(first_status, result=result)
 
 
 @log_function_boundary()

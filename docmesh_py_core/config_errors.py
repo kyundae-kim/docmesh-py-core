@@ -17,6 +17,15 @@ class ConfigIssue:
     error_type: str
     remediation: str | None = None
 
+    def to_dict(self) -> dict[str, str | None]:
+        return {
+            'service': self.service,
+            'env_key': self.env_key,
+            'reason': self.reason,
+            'error_type': self.error_type,
+            'remediation': self.remediation,
+        }
+
 
 @dataclass(frozen=True)
 class ServiceConfigurationDiagnosis:
@@ -30,16 +39,7 @@ class ServiceConfigurationDiagnosis:
         return {
             'service': self.service,
             'state': self.state,
-            'issues': [
-                {
-                    'service': issue.service,
-                    'env_key': issue.env_key,
-                    'reason': issue.reason,
-                    'error_type': issue.error_type,
-                    'remediation': issue.remediation,
-                }
-                for issue in self.issues
-            ],
+            'issues': [issue.to_dict() for issue in self.issues],
         }
 
 
@@ -57,15 +57,6 @@ class EnvironmentDiagnosis:
         return not self.issues
 
     def to_dict(self) -> dict[str, object]:
-        def serialize(issue: ConfigIssue) -> dict[str, str | None]:
-            return {
-                'service': issue.service,
-                'env_key': issue.env_key,
-                'reason': issue.reason,
-                'error_type': issue.error_type,
-                'remediation': issue.remediation,
-            }
-
         return {
             'ok': self.ok,
             'selected_services': sorted(self.selected_services),
@@ -73,8 +64,8 @@ class EnvironmentDiagnosis:
                 name: diagnosis.to_dict()
                 for name, diagnosis in self.services.items()
             },
-            'issues': [serialize(issue) for issue in self.issues],
-            'warnings': [serialize(issue) for issue in self.warnings],
+            'issues': [issue.to_dict() for issue in self.issues],
+            'warnings': [issue.to_dict() for issue in self.warnings],
         }
 
 

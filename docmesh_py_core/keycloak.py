@@ -91,23 +91,16 @@ class _UrllibKeycloakHttpClient:
 
     @log_function_boundary()
     def post(self, url: str, *, data: dict[str, str], headers: dict[str, str], timeout: int, verify_ssl: bool) -> dict[str, Any]:
-        encoded = urlencode(data).encode('utf-8')
-        request = Request(url, data=encoded, headers=headers, method='POST')
-        context = _build_ssl_context(url, verify_ssl)
-        try:
-            with urlopen(request, timeout=timeout, context=context) as response:
-                body = response.read().decode('utf-8')
-                return {'status_code': getattr(response, 'status', response.getcode()), 'json': _safe_json_loads(body), 'text': body}
-        except HTTPError as exc:
-            body = exc.read().decode('utf-8', errors='replace')
-            return {'status_code': exc.code, 'json': _safe_json_loads(body), 'text': body}
-        except URLError as exc:
-            raise KeycloakTokenTemporaryError(mask_sensitive_value(str(exc.reason)) or 'temporary network failure') from exc
+        request = Request(url, data=urlencode(data).encode('utf-8'), headers=headers, method='POST')
+        return self._request(request, timeout, verify_ssl)
 
     @log_function_boundary()
     def get(self, url: str, *, headers: dict[str, str] | None=None, timeout: int, verify_ssl: bool) -> dict[str, Any]:
         request = Request(url, headers=headers or {}, method='GET')
-        context = _build_ssl_context(url, verify_ssl)
+        return self._request(request, timeout, verify_ssl)
+
+    def _request(self, request: Request, timeout: int, verify_ssl: bool) -> dict[str, Any]:
+        context = _build_ssl_context(request.full_url, verify_ssl)
         try:
             with urlopen(request, timeout=timeout, context=context) as response:
                 body = response.read().decode('utf-8')

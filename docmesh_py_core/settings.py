@@ -40,22 +40,6 @@ class DocmeshBaseSettings(BaseSettings):
 
     @classmethod
     @log_function_boundary()
-    def _parse_bool(cls, value: Any, field_name: str) -> Any:
-        if value is None or isinstance(value, bool):
-            return value
-        if isinstance(value, str):
-            lowered = value.lower()
-            if lowered in {'true', '1', 'yes', 'on'}:
-                return True
-            if lowered in {'false', '0', 'no', 'off'}:
-                return False
-        raise ValueError(
-            f"{cls.env_key(field_name)} must be one of: "
-            "true, false, 1, 0, yes, no, on, off"
-        )
-
-    @classmethod
-    @log_function_boundary()
     def _parse_csv(cls, value: Any) -> list[str]:
         if value is None:
             return []
@@ -73,12 +57,6 @@ class CommonConfig(DocmeshBaseSettings):
     healthcheck_enabled: bool = True
     security_mode: Literal['development', 'production'] | None = None
     production_aliases: CsvList = Field(default_factory=lambda: ['prod', 'production'])
-
-    @field_validator('healthcheck_enabled', mode='before')
-    @classmethod
-    @log_function_boundary()
-    def parse_healthcheck_enabled(cls, value: Any) -> Any:
-        return cls._parse_bool(value, 'healthcheck_enabled')
 
     @field_validator('production_aliases', mode='before')
     @classmethod
@@ -99,16 +77,6 @@ class KeycloakDiscoveryConfig(DocmeshBaseSettings):
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='KEYCLOAK_')
     url: str
     realm: str
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_required_fields(self) -> 'KeycloakDiscoveryConfig':
-        required_fields = {self.env_key('url'): self.url, self.env_key('realm'): self.realm}
-        missing = [name for name, value in required_fields.items() if value is None]
-        if missing:
-            raise ValueError(f'Missing required environment variable: {missing[0]}')
-        return self
-
 
 class KeycloakConfig(KeycloakDiscoveryConfig):
     """Keycloak authentication, token, and provisioning configuration."""
@@ -140,12 +108,6 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
     realm_roles: CsvList = Field(default_factory=list)
     client_roles: CsvList = Field(default_factory=list)
 
-    @field_validator('verify_ssl', 'provisioning_enabled', 'provisioning_dry_run', 'realm_enabled', 'client_public', mode='before')
-    @classmethod
-    @log_function_boundary()
-    def parse_boolean_fields(cls, value: Any, info) -> Any:
-        return cls._parse_bool(value, info.field_name)
-
     @field_validator('client_redirect_uris', 'client_web_origins', 'realm_roles', 'client_roles', mode='before')
     @classmethod
     @log_function_boundary()
@@ -160,15 +122,6 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
         if value not in allowed:
             raise ValueError(f"{cls.env_key('token_grant_type')} must be one of: {', '.join(sorted(allowed))}")
         return value
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_required_fields(self) -> 'KeycloakConfig':
-        required_fields = {self.env_key('client_id'): self.client_id}
-        missing = [name for name, value in required_fields.items() if value is None]
-        if missing:
-            raise ValueError(f'Missing required environment variable: {missing[0]}')
-        return self
 
     @model_validator(mode='after')
     @log_function_boundary()
@@ -239,19 +192,6 @@ class SqliteConfig(DocmeshBaseSettings):
     enable_wal: bool = False
     busy_timeout_ms: int = Field(default=5000, ge=0)
 
-    @field_validator('readonly', 'enable_wal', mode='before')
-    @classmethod
-    @log_function_boundary()
-    def parse_boolean_fields(cls, value: Any, info) -> Any:
-        return cls._parse_bool(value, info.field_name)
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_required_fields(self) -> 'SqliteConfig':
-        if self.path is None:
-            raise ValueError(f"Missing required environment variable: {self.env_key('path')}")
-        return self
-
 class MinioConfig(DocmeshBaseSettings):
     """MinIO connection credentials and runtime defaults."""
 
@@ -264,21 +204,6 @@ class MinioConfig(DocmeshBaseSettings):
     bucket: str | None = None
     request_timeout_seconds: int = Field(default=30, ge=1)
     max_retries: int = Field(default=3, ge=0)
-
-    @field_validator('secure', mode='before')
-    @classmethod
-    @log_function_boundary()
-    def parse_secure(cls, value: Any) -> Any:
-        return cls._parse_bool(value, 'secure')
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_required_fields(self) -> 'MinioConfig':
-        required_fields = {self.env_key('endpoint'): self.endpoint, self.env_key('access_key'): self.access_key, self.env_key('secret_key'): self.secret_key}
-        missing = [name for name, value in required_fields.items() if value is None]
-        if missing:
-            raise ValueError(f'Missing required environment variable: {missing[0]}')
-        return self
 
 class MilvusConfig(DocmeshBaseSettings):
     """Milvus connection and collection runtime configuration."""
@@ -293,19 +218,6 @@ class MilvusConfig(DocmeshBaseSettings):
     request_timeout_seconds: int = Field(default=30, ge=1)
     max_retries: int = Field(default=3, ge=0)
 
-    @field_validator('secure', mode='before')
-    @classmethod
-    @log_function_boundary()
-    def parse_secure(cls, value: Any) -> Any:
-        return cls._parse_bool(value, 'secure')
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_required_fields(self) -> 'MilvusConfig':
-        if self.uri is None:
-            raise ValueError(f"Missing required environment variable: {self.env_key('uri')}")
-        return self
-
 class OllamaConfig(DocmeshBaseSettings):
     """Ollama endpoint, model defaults, timeout, and retry configuration."""
 
@@ -315,13 +227,6 @@ class OllamaConfig(DocmeshBaseSettings):
     embedding_model: str | None = None
     request_timeout_seconds: int = Field(default=120, ge=1)
     max_retries: int = Field(default=2, ge=0)
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_required_fields(self) -> 'OllamaConfig':
-        if self.host is None:
-            raise ValueError(f"Missing required environment variable: {self.env_key('host')}")
-        return self
 
 class LangfuseConfig(DocmeshBaseSettings):
     """Langfuse enablement, credentials, and tracing configuration."""
@@ -335,12 +240,6 @@ class LangfuseConfig(DocmeshBaseSettings):
     environment: str | None = None
     request_timeout_seconds: int = Field(default=10, ge=1)
     max_retries: int = Field(default=3, ge=0)
-
-    @field_validator('enabled', mode='before')
-    @classmethod
-    @log_function_boundary()
-    def parse_enabled(cls, value: Any) -> Any:
-        return cls._parse_bool(value, 'enabled')
 
     @model_validator(mode='after')
     @log_function_boundary()

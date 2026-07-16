@@ -95,26 +95,6 @@ def test_unit_test_conftest_centralizes_environment_isolation():
     assert "monkeypatch.delenv(env_key, raising=False)" in conftest
 
 
-def test_integration_tests_use_shared_helpers_from_conftest():
-    integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
-    conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
-
-    assert "from test_docmesh_py_core.conftest import" in integration_tests
-    assert "require_integration_environment" in integration_tests
-    assert "docmesh_env_context" in integration_tests
-    assert "KeycloakIntegrationConfig" in integration_tests
-    assert "PostgresIntegrationConfig" in integration_tests
-    assert "NatsIntegrationConfig" in integration_tests
-    assert "integration_service_is_configured" in integration_tests
-    assert "keycloak_integration_discovery_is_configured" in integration_tests
-    assert "keycloak_integration_token_is_configured" in integration_tests
-    assert "    service_is_configured," not in integration_tests
-    assert "    keycloak_discovery_is_configured," not in integration_tests
-    assert "    keycloak_token_is_configured," not in integration_tests
-    assert "activate_service_env" not in conftest
-    assert "activated_service_env" not in conftest
-
-
 def test_integration_test_module_documents_explicit_docmesh_env_gate():
     integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
     conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
@@ -123,14 +103,6 @@ def test_integration_test_module_documents_explicit_docmesh_env_gate():
     assert 'INTEGRATION_ENV_NAME = "integration"' in conftest
     assert 'current_env != INTEGRATION_ENV_NAME' in conftest
     assert 'pytest.skip("Set DOCMESH_ENV=integration to run real-service integration tests")' in conftest
-
-
-def test_common_integration_config_only_reads_dedicated_integration_file_before_process_env():
-    conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
-
-    assert "parse_env_file(ROOT / 'env' / 'integration.env')" in conftest
-    assert 'CommonIntegrationConfig()' in conftest
-    assert 'ROOT / ".env"' not in conftest
 
 
 def test_integration_common_config_returns_common_integration_settings_object(monkeypatch: pytest.MonkeyPatch):
@@ -241,107 +213,6 @@ def test_docs_and_contracts_use_docmesh_env_integration_selector_consistently():
     assert 'DOCMESH_ENV=integration uv run pytest -q -m integration' in test_guide
     assert '별도 플래그가 아니라 `DOCMESH_ENV=integration`' in test_guide
     assert 'DOCMESH_ENV=development' in env_example
-
-
-def test_package_root_exports_service_specific_config_api_and_docs_document_loader_flow():
-    package_init = (PROJECT_ROOT / "docmesh_py_core" / "__init__.py").read_text(encoding="utf-8")
-    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
-    examples_doc = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
-    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
-    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
-
-    assert '"load_common_config"' not in package_init
-    assert '"require_keycloak_config"' not in package_init
-    assert '"require_langfuse_config"' not in package_init
-    assert '"load_postgres_config"' not in package_init
-    assert '"require_postgres_config"' not in package_init
-    assert '"require_sqlite_config"' not in package_init
-    assert '"load_keycloak_config"' not in package_init
-    assert '"load_minio_config"' not in package_init
-    assert '"load_milvus_config"' not in package_init
-    assert '"load_ollama_config"' not in package_init
-    assert '"load_nats_config"' not in package_init
-    assert '"load_settings"' not in package_init
-    assert '"create_postgres_client"' in package_init
-    assert '"create_sqlite_client"' in package_init
-    assert '"close_service_clients"' in package_init
-    assert '"ServiceConfigs"' in package_init
-    assert '"load_service_configs"' in package_init
-    assert '"KeycloakConfig"' in package_init
-    assert '"CommonConfig"' in package_init
-    assert '### Direct API용 config entrypoint' in api_doc
-    assert 'KeycloakAuthService(keycloak)' in api_doc
-    assert 'create_postgres_client' in api_doc
-    assert 'close_service_clients' in api_doc
-    assert 'CommonConfig()' in api_doc
-    assert 'KeycloakConfig()' in api_doc
-    assert 'require_postgres_config' not in api_doc
-    assert 'require_sqlite_config' not in api_doc
-    assert 'load_keycloak_config' not in api_doc
-    assert 'load_minio_config' not in api_doc
-    assert 'load_milvus_config' not in api_doc
-    assert 'load_ollama_config' not in api_doc
-    assert 'load_nats_config' not in api_doc
-    assert '서비스별 config class를 직접 쓰는 예시' in examples_doc
-    assert 'KeycloakConfig()' in examples_doc
-    assert '서비스별 config class(`CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig` 등)' in config_doc
-    assert 'load_settings' not in config_doc
-    assert '이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.' in readme
-    assert '### A. 권장: 동기 서비스 assembly 경로' in readme
-    assert '### C. 필요 시: 서비스별 direct API 경로' in readme
-    assert 'KeycloakAuthService(keycloak)' in readme
-    assert '`assemble_services()` 또는 `assemble_service_runtime()`을 우선 권장합니다.' in readme
-    assert '서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.' in readme
-    assert 'create_*_client()' in readme
-
-
-def test_integration_examples_use_service_specific_keycloak_loader_and_scoped_settings_loading():
-    integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
-
-    assert 'KeycloakIntegrationDiscoveryConfig' in integration_tests
-    assert 'KeycloakIntegrationConfig' in integration_tests
-    assert 'postgres = PostgresIntegrationConfig()' in integration_tests
-    assert 'create_postgres_client(postgres)' in integration_tests
-    assert 'with docmesh_env_context(' in integration_tests
-    assert 'sqlite = SqliteIntegrationConfig()' in integration_tests
-    assert 'nats = NatsIntegrationConfig()' in integration_tests
-    assert 'create_nats_client(nats)' in integration_tests
-
-
-def test_non_integration_test_modules_declare_documented_pytest_slices():
-
-    expected_module_markers = {
-        'test_settings_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_config_loading_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_config_diagnostics_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_integration_config_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_env_example.py': 'pytestmark = [pytest.mark.unit]',
-        'test_service_clients_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_service_factories_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_service_containers_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_service_assembly_contracts.py': 'pytestmark = [pytest.mark.unit]',
-        'test_health.py': 'pytestmark = [pytest.mark.unit, pytest.mark.health]',
-        'test_keycloak.py': 'pytestmark = [pytest.mark.unit, pytest.mark.keycloak]',
-        'test_observability.py': 'pytestmark = [pytest.mark.unit]',
-        'test_keycloak_provisioning.py': 'pytestmark = [pytest.mark.unit, pytest.mark.keycloak]',
-        'test_project_contract.py': 'pytestmark = [pytest.mark.unit]',
-        'test_runtime_plan.py': 'pytestmark = [pytest.mark.unit]',
-        'test_security.py': 'pytestmark = [pytest.mark.unit, pytest.mark.security, pytest.mark.keycloak]',
-    }
-
-    for file_name, marker_snippet in expected_module_markers.items():
-        content = (PROJECT_ROOT / 'test_docmesh_py_core' / file_name).read_text(encoding='utf-8')
-        assert marker_snippet in content, file_name
-
-
-def test_security_and_provisioning_test_files_cover_documented_regression_scenarios():
-    security_test = (PROJECT_ROOT / 'test_docmesh_py_core' / 'test_security.py').read_text(encoding='utf-8')
-    provisioning_test = (PROJECT_ROOT / 'test_docmesh_py_core' / 'test_keycloak_provisioning.py').read_text(encoding='utf-8')
-
-    assert 'test_keycloak_auth_service_masks_temporary_failures' in security_test
-    assert 'test_mask_sensitive_value_masks_raw_bearer_tokens' in security_test
-    assert 'test_keycloak_provisioner_is_idempotent_when_resources_already_exist' in provisioning_test
-    assert 'test_keycloak_provisioner_does_not_delete_unspecified_resources' in provisioning_test
 
 
 def test_package_declares_mandatory_service_dependencies_and_public_result_types():

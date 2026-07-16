@@ -1,90 +1,34 @@
 from __future__ import annotations
 
-
-import inspect
-
-
-import docmesh_py_core as package_root
-
+from functools import partial
 
 import pytest
-
-
 from pydantic import ValidationError
-
-
 from pydantic_settings import BaseSettings
-
-
-pytestmark = [pytest.mark.unit]
-
 
 from docmesh_py_core.config import (
     CommonConfig,
     ConfigError,
-    ConfigIssue,
     KeycloakDiscoveryConfig,
     KeycloakConfig,
     LangfuseConfig,
-    MinioConfig,
-    MilvusConfig,
     NatsConfig,
-    OllamaConfig,
     PostgresConfig,
-    ServiceConfigs,
     SqliteConfig,
-    diagnose_services,
-    load_available_service_configs,
     load_service_configs as _runtime_load_service_configs,
-    require_minio_bucket,
-    validate_service_requirements,
-    validate_runtime_security,
+)
+from test_docmesh_py_core.conftest import (
+    build_settings,
+    load_test_service_configs as load_service_configs,
 )
 
 
-from docmesh_py_core.runtime_plan import RuntimePlan, Service
-
-
-from docmesh_py_core.security import mask_sensitive_value
-
-
-from test_docmesh_py_core.conftest import apply_docmesh_env, keycloak_integration_token_is_configured
-
-
-def build_common_config(env: dict[str, str] | None = None) -> CommonConfig:
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return CommonConfig()
-
-
-def build_postgres_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return PostgresConfig()
-
-
-def build_keycloak_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return KeycloakConfig()
-
-
-def build_keycloak_discovery_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return KeycloakDiscoveryConfig()
-
-
-def build_langfuse_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return LangfuseConfig()
-
-
-def load_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_service_configs(services=services)
+pytestmark = [pytest.mark.unit]
+build_common_config = partial(build_settings, CommonConfig)
+build_postgres_config = partial(build_settings, PostgresConfig)
+build_keycloak_config = partial(build_settings, KeycloakConfig)
+build_keycloak_discovery_config = partial(build_settings, KeycloakDiscoveryConfig)
+build_langfuse_config = partial(build_settings, LangfuseConfig)
 
 
 def test_common_config_defaults():
@@ -132,6 +76,13 @@ def test_common_config_accepts_documented_boolean_environment_spellings(raw: str
     )
 
     assert settings.common.healthcheck_enabled is expected
+
+
+@pytest.mark.parametrize("raw", [0, 0.0, b"false"])
+def test_direct_boolean_fields_preserve_pydantic_coercion(raw: object):
+    config = CommonConfig.model_validate({"healthcheck_enabled": raw})
+
+    assert config.healthcheck_enabled is False
 
 
 def test_postgres_config_raises_when_required_env_is_missing():
@@ -215,19 +166,6 @@ def test_keycloak_config_extends_keycloak_discovery_config():
 
 
 def test_direct_basesettings_construction_reads_process_environment(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("KEYCLOAK_URL", "https://ambient.example.com")
-    monkeypatch.setenv("KEYCLOAK_REALM", "ambient")
-    monkeypatch.setenv("KEYCLOAK_CLIENT_ID", "ambient-client")
-    monkeypatch.setenv("KEYCLOAK_CLIENT_SECRET", "ambient-secret")
-
-    config = KeycloakConfig()
-
-    assert config.url == "https://ambient.example.com"
-    assert config.realm == "ambient"
-    assert config.client_id == "ambient-client"
-
-
-def test_direct_config_construction_reads_process_environment(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("KEYCLOAK_URL", "https://ambient.example.com")
     monkeypatch.setenv("KEYCLOAK_REALM", "ambient")
     monkeypatch.setenv("KEYCLOAK_CLIENT_ID", "ambient-client")

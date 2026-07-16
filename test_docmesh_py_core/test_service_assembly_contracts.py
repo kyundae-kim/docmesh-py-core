@@ -1,109 +1,25 @@
 from __future__ import annotations
 
 
-from typing import get_type_hints
-
-
 from unittest.mock import AsyncMock, Mock
-
-
-from minio import Minio
-
 
 import pytest
 
-
-from sqlalchemy.engine import URL, Engine
-
-
-pytestmark = [pytest.mark.unit]
-
-
-from docmesh_py_core.config import ConfigError, load_service_configs as _runtime_load_service_configs
-
-
 from docmesh_py_core.factories import (
     NatsConnectionBuilder,
-    MinioRuntimeDefaults,
-    MilvusRuntimeDefaults,
-    OllamaRuntimeDefaults,
     ServiceBundle,
     ServiceClientWrapper,
-    ServiceClientWrapperError,
-    ServiceClientProtocol,
     ServiceCloseError,
     ServiceContainerProtocol,
     ServiceRuntime,
     assemble_service_runtime,
     assemble_services,
     async_close_service_clients,
-    close_service_clients,
-    create_keycloak_client,
-    create_langfuse_client,
-    create_milvus_client,
-    create_minio_client,
-    create_nats_client,
-    create_ollama_client,
-    create_postgres_client,
-    create_sqlite_client,
 )
-
-
 from docmesh_py_core.runtime_plan import HealthcheckPolicy, RuntimePlan, Service
 
 
-from test_docmesh_py_core.conftest import apply_docmesh_env
-
-
-def load_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_service_configs(services=services)
-
-
-def _sqlite_settings():
-    return load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_ENABLED": "false",
-            "NATS_SERVERS": "nats://n1:4222",
-        },
-        services={"sqlite"},
-    )
-
-
-def _settings():
-    return load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "docmesh",
-            "POSTGRES_PASSWORD": "secret",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_HOST": "https://langfuse.example.com",
-            "LANGFUSE_PUBLIC_KEY": "public-key",
-            "LANGFUSE_SECRET_KEY": "secret-key",
-            "NATS_SERVERS": "nats://n1:4222",
-        }
-    )
+pytestmark = [pytest.mark.unit]
 
 
 def test_assemble_services_supports_factory_and_healthcheck_overrides_with_lifecycle_hook():

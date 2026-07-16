@@ -7,7 +7,8 @@ P = ParamSpec('P')
 T = TypeVar('T')
 
 class RetryExhaustedError(RuntimeError):
-    pass
+    """Compatibility exception retained for direct imports."""
+
 
 @log_function_boundary()
 def retry_call(operation: Callable[P, T], *args: P.args, retry_on: tuple[type[BaseException], ...], max_attempts: int, base_delay_seconds: float=0.5, sleep: Callable[[float], None]=time.sleep, **kwargs: P.kwargs) -> T:

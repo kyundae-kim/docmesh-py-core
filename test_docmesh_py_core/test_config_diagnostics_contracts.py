@@ -1,38 +1,13 @@
 from __future__ import annotations
 
-
-import inspect
-
-
 import docmesh_py_core as package_root
-
-
 import pytest
-
-
-from pydantic import ValidationError
-
-
-from pydantic_settings import BaseSettings
-
-
-pytestmark = [pytest.mark.unit]
-
 
 from docmesh_py_core.config import (
     CommonConfig,
     ConfigError,
     ConfigIssue,
-    KeycloakDiscoveryConfig,
     KeycloakConfig,
-    LangfuseConfig,
-    MinioConfig,
-    MilvusConfig,
-    NatsConfig,
-    OllamaConfig,
-    PostgresConfig,
-    ServiceConfigs,
-    SqliteConfig,
     diagnose_services,
     load_available_service_configs,
     load_service_configs as _runtime_load_service_configs,
@@ -46,45 +21,28 @@ from docmesh_py_core.runtime_plan import RuntimePlan, Service
 
 
 from docmesh_py_core.security import mask_sensitive_value
+from test_docmesh_py_core.conftest import load_test_service_configs as load_service_configs
 
 
-from test_docmesh_py_core.conftest import apply_docmesh_env, keycloak_integration_token_is_configured
+pytestmark = [pytest.mark.unit]
 
 
-def build_common_config(env: dict[str, str] | None = None) -> CommonConfig:
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return CommonConfig()
+def test_config_issue_serializes_its_public_fields():
+    issue = ConfigIssue(
+        service="postgres",
+        env_key="POSTGRES_HOST",
+        reason="missing",
+        error_type="missing",
+        remediation="Set POSTGRES_HOST",
+    )
 
-
-def build_postgres_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return PostgresConfig()
-
-
-def build_keycloak_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return KeycloakConfig()
-
-
-def build_keycloak_discovery_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return KeycloakDiscoveryConfig()
-
-
-def build_langfuse_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return LangfuseConfig()
-
-
-def load_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_service_configs(services=services)
+    assert issue.to_dict() == {
+        "service": "postgres",
+        "env_key": "POSTGRES_HOST",
+        "reason": "missing",
+        "error_type": "missing",
+        "remediation": "Set POSTGRES_HOST",
+    }
 
 
 def test_diagnose_services_reports_complete_partial_and_selected_services_without_secrets():
