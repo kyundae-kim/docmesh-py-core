@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import json
+from typing import Any
 from urllib.request import urlopen
 
 import pytest
@@ -37,6 +39,21 @@ from test_docmesh_py_core.conftest import (
 pytestmark = [pytest.mark.integration]
 
 
+def _fetch_real_access_token(
+    keycloak: KeycloakIntegrationConfig,
+    *,
+    allowed_algorithms: list[str] | None = None,
+):
+    auth = KeycloakAuthService(keycloak, allowed_algorithms=allowed_algorithms)
+    fetch_kwargs = {}
+    if keycloak.token_grant_type == "password":
+        fetch_kwargs = {
+            "username": keycloak.token_username,
+            "password": keycloak.token_password,
+        }
+    return auth, auth.fetch_access_token(**fetch_kwargs)
+
+
 @pytest.mark.keycloak
 def test_keycloak_oidc_discovery_endpoint_is_reachable():
     if not keycloak_integration_discovery_is_configured():
@@ -61,16 +78,7 @@ def test_keycloak_fetch_access_token_against_real_service():
         pytest.skip("Keycloak token grant settings are incomplete for integration testing")
 
     keycloak = KeycloakIntegrationConfig()
-    auth = KeycloakAuthService(keycloak)
-
-    fetch_kwargs = {}
-    if keycloak.token_grant_type == "password":
-        fetch_kwargs = {
-            "username": keycloak.token_username,
-            "password": keycloak.token_password,
-        }
-
-    token = auth.fetch_access_token(**fetch_kwargs)
+    _, token = _fetch_real_access_token(keycloak)
 
     assert token.access_token
     assert token.token_type
@@ -83,35 +91,12 @@ def test_keycloak_extract_user_info_from_real_access_token():
         pytest.skip("Keycloak token grant settings are incomplete for integration testing")
 
     keycloak = KeycloakIntegrationConfig()
-    auth = KeycloakAuthService(keycloak, allowed_algorithms=["RS256"])
-
-    fetch_kwargs = {}
-    if keycloak.token_grant_type == "password":
-        fetch_kwargs = {
-            "username": keycloak.token_username,
-            "password": keycloak.token_password,
-        }
-
-    token = auth.fetch_access_token(**fetch_kwargs)
+    auth, token = _fetch_real_access_token(keycloak, allowed_algorithms=["RS256"])
     user = auth.extract_user_info(token.access_token)
 
     assert user.sub
     assert user.claims["iss"] == auth.issuer
     assert user.claims["exp"] > 0
-
-
-@pytest.mark.health
-def test_postgres_wrapper_check_against_real_service():
-    require_integration_environment()
-    if not integration_service_is_configured("postgres"):
-        pytest.skip("PostgreSQL integration settings are not configured")
-
-    postgres = PostgresIntegrationConfig()
-    client = create_postgres_client(postgres)
-
-    result = client.check()
-
-    assert result is not None
 
 
 @pytest.mark.health
@@ -124,64 +109,40 @@ def test_sqlite_wrapper_check_with_local_memory_database():
     ):
         sqlite = SqliteIntegrationConfig()
         client = create_sqlite_client(sqlite)
-
-        result = client.check()
+        try:
+            result = client.check()
+        finally:
+            client.close()
 
     assert result is not None
 
 
 @pytest.mark.health
-def test_minio_wrapper_check_against_real_service():
+@pytest.mark.parametrize(
+    ("service_name", "config_type", "client_factory"),
+    [
+        pytest.param("postgres", PostgresIntegrationConfig, create_postgres_client, id="postgres"),
+        pytest.param("minio", MinioIntegrationConfig, create_minio_client, id="minio"),
+        pytest.param("milvus", MilvusIntegrationConfig, create_milvus_client, id="milvus"),
+        pytest.param("ollama", OllamaIntegrationConfig, create_ollama_client, id="ollama"),
+        pytest.param("langfuse", LangfuseIntegrationConfig, create_langfuse_client, id="langfuse"),
+    ],
+)
+def test_sync_wrapper_check_against_real_service(
+    service_name: str,
+    config_type: type,
+    client_factory: Callable[[Any], Any],
+):
     require_integration_environment()
-    if not integration_service_is_configured("minio"):
-        pytest.skip("MinIO integration settings are not configured")
+    if not integration_service_is_configured(service_name):
+        pytest.skip(f"{service_name} integration settings are not configured or the service is disabled")
 
-    minio = MinioIntegrationConfig()
-    client = create_minio_client(minio)
-
-    buckets = client.check()
-
-    assert buckets is not None
-
-
-@pytest.mark.health
-def test_milvus_wrapper_check_against_real_service():
-    require_integration_environment()
-    if not integration_service_is_configured("milvus"):
-        pytest.skip("Milvus integration settings are not configured")
-
-    milvus = MilvusIntegrationConfig()
-    client = create_milvus_client(milvus)
-
-    collections = client.check()
-
-    assert collections is not None
-
-
-@pytest.mark.health
-def test_ollama_wrapper_check_against_real_service():
-    require_integration_environment()
-    if not integration_service_is_configured("ollama"):
-        pytest.skip("Ollama integration settings are not configured")
-
-    ollama = OllamaIntegrationConfig()
-    client = create_ollama_client(ollama)
-
-    response = client.check()
-
-    assert response is not None
-
-
-@pytest.mark.health
-def test_langfuse_wrapper_check_against_real_service():
-    require_integration_environment()
-    if not integration_service_is_configured("langfuse"):
-        pytest.skip("Langfuse integration settings are not configured or disabled")
-
-    langfuse = LangfuseIntegrationConfig()
-    client = create_langfuse_client(langfuse)
-
-    result = client.check()
+    client = client_factory(config_type())
+    assert client is not None
+    try:
+        result = client.check()
+    finally:
+        client.close()
 
     assert result is not None
 
