@@ -29,6 +29,19 @@ class ServiceClientProtocol(Protocol):
     def close(self) -> object | Awaitable[object]: ...
 
 
+@runtime_checkable
+class ServiceContainerProtocol(Protocol):
+    @property
+    def configs(self) -> ServiceConfigs: ...
+
+    @property
+    def selected_services(self) -> frozenset[str]: ...
+
+    def get_client(self, service: str) -> Any: ...
+    def check(self, **kwargs: Any) -> Any: ...
+    def close(self) -> Any: ...
+
+
 @dataclass(frozen=True)
 class MinioRuntimeDefaults:
     bucket: str | None
@@ -134,6 +147,13 @@ class ServiceBundle:
         return {service: client.check for service, client in self.clients.items()}
 
     @log_function_boundary()
+    def get_client(self, service: str) -> ServiceClientWrapper[Any]:
+        normalized = service.lower()
+        if normalized not in self.clients:
+            raise ConfigError(f'Service client is not available: {normalized}')
+        return self.clients[normalized]
+
+    @log_function_boundary()
     def check(self, *, parallel: bool = False) -> HealthCheckResult:
         return check_all_services(self.checks, required_services=set(self.required_services), parallel=parallel)
 
@@ -141,8 +161,10 @@ class ServiceBundle:
     def close(self) -> None:
         if self._closed:
             return
-        close_service_clients(self.clients.values())
-        self._closed = True
+        try:
+            close_service_clients(self.clients.values())
+        finally:
+            self._closed = True
 
     @log_function_boundary()
     def __enter__(self) -> 'ServiceBundle':
@@ -171,11 +193,15 @@ class ServiceRuntime:
         }
 
     @log_function_boundary()
-    def require(self, service: str) -> Any:
+    def get_client(self, service: str) -> Any:
         normalized = service.lower()
         if normalized not in self.clients:
             raise ConfigError(f'Service client is not available: {normalized}')
         return self.clients[normalized]
+
+    @log_function_boundary()
+    def require(self, service: str) -> Any:
+        return self.get_client(service)
 
     @log_function_boundary()
     async def check(self, *, parallel: bool = False, timeout_seconds: float | None = None, overall_timeout_seconds: float | None = None) -> HealthCheckResult:
@@ -465,6 +491,9 @@ def assemble_services(
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
+    factory_overrides: Mapping[str, Callable[[Any], ServiceClientWrapper[Any] | None]] | None = None,
+    healthcheck_overrides: Mapping[str, HealthCheck] | None = None,
+    lifecycle_hook: Callable[[str, ServiceClientWrapper[Any]], None] | None = None,
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
 ) -> ServiceBundle:
@@ -480,28 +509,43 @@ def assemble_services(
         )
         raise ConfigError(issue.reason, issues=(issue,))
     options = engine_options or {}
+    overrides = factory_overrides or {}
+    healthchecks = healthcheck_overrides or {}
     clients: dict[str, ServiceClientWrapper[Any]] = {}
-    for service in sorted(selected_services):
-        config = getattr(configs, service)
-        client: ServiceClientWrapper[Any] | None
-        if service == 'postgres':
-            client = create_postgres_client(config, engine_options=options.get('postgres'))
-        elif service == 'sqlite':
-            client = create_sqlite_client(config, engine_options=options.get('sqlite'))
-        elif service == 'keycloak':
-            client = create_keycloak_client(config)
-        elif service == 'minio':
-            client = create_minio_client(config)
-        elif service == 'milvus':
-            client = create_milvus_client(config)
-        elif service == 'ollama':
-            client = create_ollama_client(config)
-        elif service == 'langfuse':
-            client = create_langfuse_client(config)
-        else:
-            continue
-        if client is not None:
-            clients[service] = client
+    try:
+        for service in sorted(selected_services):
+            config = getattr(configs, service)
+            client: ServiceClientWrapper[Any] | None
+            if service in overrides:
+                client = overrides[service](config)
+            elif service == 'postgres':
+                client = create_postgres_client(config, engine_options=options.get('postgres'))
+            elif service == 'sqlite':
+                client = create_sqlite_client(config, engine_options=options.get('sqlite'))
+            elif service == 'keycloak':
+                client = create_keycloak_client(config)
+            elif service == 'minio':
+                client = create_minio_client(config)
+            elif service == 'milvus':
+                client = create_milvus_client(config)
+            elif service == 'ollama':
+                client = create_ollama_client(config)
+            elif service == 'langfuse':
+                client = create_langfuse_client(config)
+            else:
+                continue
+            if client is not None:
+                if service in healthchecks:
+                    client.healthcheck = healthchecks[service]
+                clients[service] = client
+                if lifecycle_hook is not None:
+                    lifecycle_hook(service, client)
+    except Exception as exc:
+        try:
+            close_service_clients(clients.values())
+        except ServiceCloseError as close_exc:
+            exc.add_note(str(close_exc))
+        raise
     bundle = ServiceBundle(
         configs=configs,
         clients=clients,
@@ -511,20 +555,29 @@ def assemble_services(
     if check_on_startup:
         try:
             bundle.check(parallel=parallel_healthchecks)
-        except Exception:
-            bundle.close()
+        except Exception as exc:
+            try:
+                bundle.close()
+            except ServiceCloseError as close_exc:
+                exc.add_note(str(close_exc))
             raise
     return bundle
 
 
 @log_function_boundary()
 def close_service_clients(clients: Iterable[Any]) -> None:
+    failures: list[ServiceCloseFailure] = []
     for client in clients:
         if client is None:
             continue
         close_method = getattr(client, 'close', None)
         if callable(close_method):
-            close_method()
+            try:
+                close_method()
+            except Exception as exc:
+                failures.append(ServiceCloseFailure(client=client, error=exc))
+    if failures:
+        raise ServiceCloseError(tuple(failures))
 
 
 @log_function_boundary()

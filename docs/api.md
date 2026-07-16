@@ -17,6 +17,7 @@ from docmesh_py_core import (
     CommonConfig,
     ConfigError,
     ConfigIssue,
+    EnvironmentDiagnosis,
     HealthCheckError,
     HealthCheckResult,
     KeycloakAuthService,
@@ -43,6 +44,8 @@ from docmesh_py_core import (
     ServiceCloseFailure,
     ServiceClientError,
     ServiceClientProtocol,
+    ServiceConfigurationDiagnosis,
+    ServiceContainerProtocol,
     ServiceClientWrapper,
     ServiceClientWrapperError,
     ServiceConfigs,
@@ -66,6 +69,7 @@ from docmesh_py_core import (
     create_ollama_client,
     create_postgres_client,
     create_sqlite_client,
+    diagnose_services,
     load_available_service_configs,
     load_service_configs,
     require_minio_bucket,
@@ -110,6 +114,12 @@ from docmesh_py_core import (
 - `client`: 종료에 실패한 클라이언트 또는 wrapper
 - `error`: 원래 종료 예외
 - 여러 실패는 `ServiceCloseError.failures`에 tuple로 보존됩니다.
+
+#### `ServiceConfigurationDiagnosis` / `EnvironmentDiagnosis`
+
+- `ServiceConfigurationDiagnosis`: 서비스별 `state`(`absent`, `complete`, `partial`, `invalid`)와 `ConfigIssue` 목록
+- `EnvironmentDiagnosis`: 서비스별 진단, `selected_services`, 전역 `issues`, `warnings`, `ok`
+- `EnvironmentDiagnosis.to_dict()`는 JSON-friendly dict를 반환하며 raw 환경변수 값이나 secret을 포함하지 않습니다.
 
 #### Runtime defaults
 
@@ -218,7 +228,16 @@ assert settings.postgres is None
 assert settings.sqlite is not None
 ```
 
-### 3.4 서비스 조합 및 MinIO bucket 검증
+### 3.4 `diagnose_services(env, *, services=None, required=None, one_of=(), selection_mode="auto") -> EnvironmentDiagnosis`
+
+실제 client 생성이나 네트워크 접속 없이 환경변수와 서비스 조합 정책을 진단합니다.
+
+- `auto`: 완전한 설정을 가진 후보만 `selected_services`에 포함합니다.
+- `explicit`: 호출자가 전달한 후보만 검사합니다.
+- `strict`: 대안 그룹에서 복수의 완전한 서비스가 발견되면 `ambiguous_service_alternative` issue를 추가합니다.
+- 부분 설정과 validation 오류는 예외로 즉시 중단하지 않고, 서비스별 및 전역 `issues`로 집계합니다.
+
+### 3.5 서비스 조합 및 MinIO bucket 검증
 
 - `validate_service_requirements(configs, required=..., one_of=...)`는 필수 서비스와 대안 서비스 그룹을 검증하고 현재 구성된 서비스 이름을 반환합니다.
 - `require_minio_bucket(config)`은 제품이 bucket을 필수로 사용할 때 opt-in으로 검증하고 bucket 이름을 반환합니다.
@@ -362,10 +381,13 @@ mapping 기반 설정 로딩, available 서비스 탐지, required/one-of 검증
 - `required`: 반드시 구성되어야 하는 서비스
 - `one_of`: 각 그룹에서 하나 이상 필요한 대안 서비스 조합
 - `engine_options`: `postgres`/`sqlite`별 SQLAlchemy 옵션
+- `factory_overrides`: 서비스 이름별 `(config) -> ServiceClientWrapper | None` factory 대체
+- `healthcheck_overrides`: 서비스 이름별 startup/수동 healthcheck 함수 대체
+- `lifecycle_hook`: client 생성 뒤 `(service_name, wrapper)`를 받는 hook
 - `check_on_startup`: 생성 직후 healthcheck 실행 여부
 - `parallel_healthchecks`: startup healthcheck 병렬 실행 여부
 
-`ServiceBundle`은 `configs`, `clients`, `checks`, `selected_services`를 제공하며 `check()`, `close()`와 context manager를 지원합니다. startup healthcheck가 실패하면 이미 생성된 클라이언트를 닫은 뒤 예외를 다시 발생시킵니다.
+`ServiceBundle`은 `configs`, `clients`, `checks`, `selected_services`를 제공하며 `get_client()`, `check()`, `close()`와 context manager를 지원합니다. startup healthcheck가 실패하면 이미 생성된 클라이언트를 닫은 뒤 예외를 다시 발생시킵니다.
 
 NATS는 비동기 lifecycle이므로 동기 `ServiceBundle` 조립 대상에서 제외되며 `create_nats_client()`로 별도 생성해야 합니다.
 
@@ -384,6 +406,18 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 
 동기 함수와 awaitable health check를 모두 실행합니다. `parallel`, `timeout_seconds`, `overall_timeout_seconds`를 지원하며 required 실패 시 예외의 `result`와 `failures`에서 전체 상태를 확인할 수 있습니다.
 
+### `ServiceContainerProtocol`
+
+소비자 SDK가 내부 `clients` dict나 `ServiceClientWrapper` 구조에 직접 결합하지 않도록 하는 최소 runtime 계약입니다.
+
+- `configs`
+- `selected_services`
+- `get_client(service)`
+- `check()`
+- `close()`
+
+`ServiceBundle`과 `ServiceRuntime` 모두 이 protocol을 충족합니다. 기존 `ServiceRuntime.require()`는 하위 호환성 때문에 유지되며 `get_client()`와 같은 동작을 합니다.
+
 ### 주요 예외 및 cleanup 계약
 
 | API | 주요 실패 | cleanup 계약 |
@@ -395,7 +429,7 @@ NATS를 포함해 동기·비동기 서비스를 함께 조립하는 비동기 r
 | `assemble_service_runtime()` | 설정/생성/startup healthcheck 예외 | 이미 생성한 client를 best-effort로 닫고 원래 예외를 다시 발생 |
 | `async_close_service_clients()` | 종료 실패 시 `ServiceCloseError` | 나머지 client 종료를 계속 시도하고 전체 실패를 보존 |
 
-동기 `close_service_clients()`는 첫 종료 예외를 그대로 전파하므로 이후 항목까지 정리해야 한다면 `async_close_service_clients()`를 사용합니다.
+동기 `close_service_clients()`와 비동기 `async_close_service_clients()`는 모두 종료를 가능한 한 계속 시도하고, 하나 이상 실패하면 `ServiceCloseError.failures`에 전체 실패를 집계합니다.
 
 ### `check_all_services(service_checks, *, required_services=None, timer=time.perf_counter, parallel=False)`
 

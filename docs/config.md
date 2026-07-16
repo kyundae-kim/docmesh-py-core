@@ -16,7 +16,7 @@
 - 애플리케이션 lifecycle 조립은 **assembly-first**로 `assemble_services()` 또는 `assemble_service_runtime()`을 우선 사용합니다.
 - 서비스별 config class와 `create_*_client()`는 Keycloak 기능 직접 사용, CLI·배치, 테스트, SDK별 확장 hook 제어 같은 **direct-api-when-needed** 상황에 사용합니다.
 - 공백 문자열은 미설정(`None`)으로 처리합니다.
-- Boolean 값은 `true` / `false`만 허용합니다.
+- Boolean 값은 `true` / `false`, `1` / `0`, `yes` / `no`, `on` / `off`를 허용합니다.
 - 숫자형 값은 타입과 범위를 검증합니다.
 - 서비스별 config class(`CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig` 등)를 직접 생성하면 필요한 설정만 검증할 수 있습니다.
 - `load_service_configs(services={...})`를 사용하면 필요한 서비스만 선택적으로 검증/로딩할 수 있습니다.
@@ -27,6 +27,19 @@
 - `validate_service_requirements()`로 필수 서비스와 `one_of` 대안 서비스 그룹을 선언적으로 검증할 수 있습니다.
 - `require_minio_bucket()`은 bucket이 필요한 제품만 `MINIO_BUCKET` 필수 검증을 선택적으로 적용할 수 있게 합니다.
 - `CommonConfig.is_production` 판정 결과가 production이면 `validate_runtime_security()`가 추가 보안 제약을 검사합니다.
+
+### 사전 설정 진단과 서비스 선택
+
+`diagnose_services()`는 CI/CD, Helm preflight, 로컬 개발 환경에서 실제 client를 만들기 전에 설정을 검사하는 API입니다. 결과의 `to_dict()`는 JSON 직렬화에 안전하며 민감값을 포함하지 않습니다.
+
+- `services`: 검사할 후보 서비스 집합
+- `required`: 반드시 완전하게 구성되어야 하는 서비스
+- `one_of`: 그룹별로 하나 이상 구성되어야 하는 대안 서비스 집합
+- `selection_mode="auto"`: 완전한 설정을 가진 서비스만 선택합니다.
+- `selection_mode="explicit"`: 호출자가 지정한 후보만 검사·선택합니다.
+- `selection_mode="strict"`: `one_of` 그룹에서 둘 이상이 완전하게 구성된 경우 모호성 오류를 추가합니다.
+
+서비스 상태는 `absent`, `complete`, `partial`, `invalid` 중 하나입니다. `partial` 또는 `invalid` 상태의 서비스 오류도 결과에 모두 집계되므로, 첫 오류만 보고 재실행할 필요가 없습니다.
 
 ### 설정값 적용 단계
 

@@ -9,7 +9,7 @@ from sqlalchemy.engine import URL, Engine
 
 pytestmark = [pytest.mark.unit]
 
-from docmesh_py_core.config import load_service_configs as _runtime_load_service_configs
+from docmesh_py_core.config import ConfigError, load_service_configs as _runtime_load_service_configs
 from docmesh_py_core.factories import (
     NatsConnectionBuilder,
     MinioRuntimeDefaults,
@@ -20,6 +20,7 @@ from docmesh_py_core.factories import (
     ServiceClientWrapperError,
     ServiceClientProtocol,
     ServiceCloseError,
+    ServiceContainerProtocol,
     ServiceRuntime,
     assemble_service_runtime,
     assemble_services,
@@ -286,6 +287,83 @@ def test_create_sqlite_client_merges_engine_and_connect_options(monkeypatch):
     }
 
 
+def test_close_service_clients_aggregates_failures_after_attempting_every_client_close():
+    broken = Mock()
+    broken.close.side_effect = RuntimeError("first close failed")
+    closable = Mock()
+
+    with pytest.raises(ServiceCloseError) as exc_info:
+        close_service_clients([broken, closable])
+
+    closable.close.assert_called_once_with()
+    assert len(exc_info.value.failures) == 1
+    assert exc_info.value.failures[0].client is broken
+
+
+def test_service_bundle_does_not_retry_cleanup_after_aggregated_close_failure():
+    broken_client = Mock()
+    broken_client.close.side_effect = RuntimeError("close failed")
+    bundle = ServiceBundle(
+        configs=_sqlite_settings(),
+        clients={
+            "sqlite": ServiceClientWrapper(
+                client=broken_client,
+                service_name="sqlite",
+                healthcheck=Mock(),
+            )
+        },
+        selected_services=frozenset({"sqlite"}),
+    )
+
+    with pytest.raises(ServiceCloseError):
+        bundle.close()
+
+    bundle.close()
+    broken_client.close.assert_called_once_with()
+
+
+def test_assemble_services_supports_factory_and_healthcheck_overrides_with_lifecycle_hook():
+    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
+    factory = Mock(return_value=wrapper)
+    healthcheck = Mock(return_value=None)
+    lifecycle_hook = Mock()
+
+    bundle = assemble_services(
+        {"SQLITE_PATH": ":memory:"},
+        services={"sqlite"},
+        required={"sqlite"},
+        factory_overrides={"sqlite": factory},
+        healthcheck_overrides={"sqlite": healthcheck},
+        lifecycle_hook=lifecycle_hook,
+        check_on_startup=True,
+    )
+
+    factory.assert_called_once_with(bundle.configs.require_sqlite())
+    healthcheck.assert_called_once_with()
+    lifecycle_hook.assert_called_once_with("sqlite", wrapper)
+
+
+def test_service_container_protocol_exposes_minimal_consumer_runtime_contract():
+    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
+    bundle = ServiceBundle(
+        configs=_sqlite_settings(),
+        clients={"sqlite": wrapper},
+        selected_services=frozenset({"sqlite"}),
+    )
+    runtime = ServiceRuntime(
+        configs=_sqlite_settings(),
+        clients={"sqlite": wrapper},
+        selected_services=frozenset({"sqlite"}),
+    )
+
+    assert isinstance(bundle, ServiceContainerProtocol)
+    assert isinstance(runtime, ServiceContainerProtocol)
+    assert bundle.get_client("SQLITE") is wrapper
+    assert runtime.get_client("sqlite") is wrapper
+    with pytest.raises(ConfigError):
+        bundle.get_client("postgres")
+
+
 def test_assemble_services_builds_typed_lifecycle_bundle(monkeypatch):
     sqlite_wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
     minio_wrapper = ServiceClientWrapper(client=Mock(), service_name="minio", healthcheck=Mock())
@@ -337,6 +415,7 @@ def test_service_bundle_and_assembly_are_public_package_exports():
     assert package_root.ServiceBundle is ServiceBundle
     assert package_root.assemble_services is assemble_services
     assert package_root.ServiceRuntime is ServiceRuntime
+    assert package_root.ServiceContainerProtocol is ServiceContainerProtocol
     assert package_root.ServiceCloseError is ServiceCloseError
     assert package_root.assemble_service_runtime is assemble_service_runtime
     assert package_root.async_close_service_clients is async_close_service_clients

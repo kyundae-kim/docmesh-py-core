@@ -20,6 +20,62 @@ class ConfigIssue:
     remediation: str | None = None
 
 
+@dataclass(frozen=True)
+class ServiceConfigurationDiagnosis:
+    service: str
+    state: Literal['absent', 'complete', 'partial', 'invalid']
+    issues: tuple[ConfigIssue, ...] = ()
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'service': self.service,
+            'state': self.state,
+            'issues': [
+                {
+                    'service': issue.service,
+                    'env_key': issue.env_key,
+                    'reason': issue.reason,
+                    'error_type': issue.error_type,
+                    'remediation': issue.remediation,
+                }
+                for issue in self.issues
+            ],
+        }
+
+
+@dataclass(frozen=True)
+class EnvironmentDiagnosis:
+    services: Mapping[str, ServiceConfigurationDiagnosis]
+    selected_services: frozenset[str]
+    issues: tuple[ConfigIssue, ...] = ()
+    warnings: tuple[ConfigIssue, ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return not self.issues
+
+    def to_dict(self) -> dict[str, object]:
+        def serialize(issue: ConfigIssue) -> dict[str, str | None]:
+            return {
+                'service': issue.service,
+                'env_key': issue.env_key,
+                'reason': issue.reason,
+                'error_type': issue.error_type,
+                'remediation': issue.remediation,
+            }
+
+        return {
+            'ok': self.ok,
+            'selected_services': sorted(self.selected_services),
+            'services': {
+                name: diagnosis.to_dict()
+                for name, diagnosis in self.services.items()
+            },
+            'issues': [serialize(issue) for issue in self.issues],
+            'warnings': [serialize(issue) for issue in self.warnings],
+        }
+
+
 class ConfigError(ValueError):
     def __init__(self, message: str, *, issues: tuple[ConfigIssue, ...] = ()):
         super().__init__(message)
@@ -59,11 +115,14 @@ class DocmeshBaseSettings(BaseSettings):
             return value
         if isinstance(value, str):
             lowered = value.lower()
-            if lowered == 'true':
+            if lowered in {'true', '1', 'yes', 'on'}:
                 return True
-            if lowered == 'false':
+            if lowered in {'false', '0', 'no', 'off'}:
                 return False
-        raise ValueError(f"{cls.env_key(field_name)} must be 'true' or 'false'")
+        raise ValueError(
+            f"{cls.env_key(field_name)} must be one of: "
+            "true, false, 1, 0, yes, no, on, off"
+        )
 
     @classmethod
     @log_function_boundary()
@@ -550,6 +609,93 @@ def load_available_service_configs(env: Mapping[str, str], *, services: set[str]
 
 
 @log_function_boundary()
+def diagnose_services(
+    env: Mapping[str, str],
+    *,
+    services: set[str] | None = None,
+    required: set[str] | None = None,
+    one_of: tuple[set[str], ...] = (),
+    selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
+) -> EnvironmentDiagnosis:
+    if selection_mode not in {'auto', 'explicit', 'strict'}:
+        raise ConfigError(f'Unsupported selection mode: {selection_mode}')
+
+    candidate_services = _normalize_requested_services(services)
+    config_classes: dict[str, type[DocmeshBaseSettings]] = {
+        'keycloak': KeycloakConfig,
+        'postgres': PostgresConfig,
+        'sqlite': SqliteConfig,
+        'minio': MinioConfig,
+        'milvus': MilvusConfig,
+        'ollama': OllamaConfig,
+        'langfuse': LangfuseConfig,
+        'nats': NatsConfig,
+    }
+    diagnoses: dict[str, ServiceConfigurationDiagnosis] = {}
+    issues: list[ConfigIssue] = []
+    selected_services: set[str] = set()
+    for service in sorted(candidate_services):
+        settings_cls = config_classes[service]
+        if not _service_is_present(settings_cls, env):
+            diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='absent')
+            continue
+        try:
+            _load_settings(settings_cls, env)
+        except ConfigError as exc:
+            state: Literal['partial', 'invalid'] = (
+                'partial'
+                if any(issue.error_type == 'missing' or issue.reason == 'missing' for issue in exc.issues)
+                else 'invalid'
+            )
+            diagnoses[service] = ServiceConfigurationDiagnosis(
+                service=service,
+                state=state,
+                issues=exc.issues,
+            )
+            issues.extend(exc.issues)
+            continue
+        diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='complete')
+        selected_services.add(service)
+
+    required_services = _normalize_requested_services(required or set())
+    alternative_groups = tuple(_normalize_requested_services(group) for group in one_of)
+    for service in sorted(required_services.difference(selected_services)):
+        issues.append(ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Required service is not configured: {service}',
+            error_type='missing_required_service',
+            remediation=f'Configure the {service} service',
+        ))
+    for group in alternative_groups:
+        if not group:
+            raise ConfigError('Service alternative group cannot be empty')
+        configured = selected_services.intersection(group)
+        if not configured:
+            names = ', '.join(sorted(group))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'At least one service must be configured: {names}',
+                error_type='missing_service_alternative',
+                remediation=f'Configure one of: {names}',
+            ))
+        elif selection_mode == 'strict' and len(configured) > 1:
+            names = ', '.join(sorted(configured))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'Ambiguous service alternative configuration: {names}',
+                error_type='ambiguous_service_alternative',
+                remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
+            ))
+    return EnvironmentDiagnosis(
+        services=diagnoses,
+        selected_services=frozenset(selected_services),
+        issues=tuple(issues),
+    )
+
+
 def validate_service_requirements(
     configs: ServiceConfigs,
     *,

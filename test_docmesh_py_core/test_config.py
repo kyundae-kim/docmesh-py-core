@@ -24,6 +24,7 @@ from docmesh_py_core.config import (
     PostgresConfig,
     ServiceConfigs,
     SqliteConfig,
+    diagnose_services,
     load_available_service_configs,
     load_service_configs as _runtime_load_service_configs,
     require_minio_bucket,
@@ -161,6 +162,69 @@ def test_load_available_service_configs_rejects_partial_service_configuration():
     assert exc_info.value.service == "postgres"
     assert set(exc_info.value.env_keys) >= {"POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"}
     assert exc_info.value.errors == exc_info.value.issues
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("true", True),
+        ("1", True),
+        ("yes", True),
+        ("on", True),
+        ("false", False),
+        ("0", False),
+        ("no", False),
+        ("off", False),
+    ],
+)
+def test_common_config_accepts_documented_boolean_environment_spellings(raw: str, expected: bool):
+    settings = _runtime_load_service_configs(
+        {"DOCMESH_HEALTHCHECK_ENABLED": raw},
+        services=set(),
+    )
+
+    assert settings.common.healthcheck_enabled is expected
+
+
+def test_diagnose_services_reports_complete_partial_and_selected_services_without_secrets():
+    diagnosis = diagnose_services(
+        {
+            "SQLITE_PATH": ":memory:",
+            "POSTGRES_HOST": "db.example.com",
+            "POSTGRES_PASSWORD": "super-secret",
+        },
+        services={"postgres", "sqlite"},
+        one_of=({"postgres", "sqlite"},),
+    )
+
+    assert diagnosis.ok is False
+    assert diagnosis.selected_services == frozenset({"sqlite"})
+    assert diagnosis.services["sqlite"].state == "complete"
+    assert diagnosis.services["postgres"].state == "partial"
+    assert {issue.env_key for issue in diagnosis.services["postgres"].issues} >= {
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+    }
+    assert "super-secret" not in str(diagnosis.to_dict())
+
+
+def test_diagnose_services_strict_mode_reports_ambiguous_alternative_selection():
+    diagnosis = diagnose_services(
+        {
+            "POSTGRES_DSN": "postgresql://user:secret@db.example.com/app",
+            "SQLITE_PATH": ":memory:",
+        },
+        services={"postgres", "sqlite"},
+        one_of=({"postgres", "sqlite"},),
+        selection_mode="strict",
+    )
+
+    assert diagnosis.selected_services == frozenset({"postgres", "sqlite"})
+    assert any(issue.error_type == "ambiguous_service_alternative" for issue in diagnosis.issues)
+
+
+def test_diagnosis_api_is_exported_from_the_package_root():
+    assert package_root.diagnose_services is diagnose_services
 
 
 def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypatch: pytest.MonkeyPatch):
@@ -541,7 +605,7 @@ def test_load_settings_rejects_invalid_booleans_and_ranges():
                 "KEYCLOAK_REALM": "docmesh",
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "KEYCLOAK_VERIFY_SSL": "yes",
+                "KEYCLOAK_VERIFY_SSL": "sometimes",
                 "POSTGRES_DSN": "postgresql://user:secret@db.example.com:5432/app",
                 "SQLITE_PATH": ":memory:",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
@@ -812,7 +876,7 @@ def test_load_settings_rejects_invalid_sqlite_values():
                 "KEYCLOAK_CLIENT_ID": "backend",
                 "KEYCLOAK_CLIENT_SECRET": "client-secret",
                 "SQLITE_PATH": "./var/app.db",
-                "SQLITE_READONLY": "yes",
+                "SQLITE_READONLY": "sometimes",
                 "MINIO_ENDPOINT": "minio.example.com:9000",
                 "MINIO_ACCESS_KEY": "minio-access",
                 "MINIO_SECRET_KEY": "minio-secret",
