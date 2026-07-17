@@ -19,41 +19,13 @@ pytestmark = [pytest.mark.integration, pytest.mark.health]
 
 
 @pytest.mark.asyncio
-async def test_runtime_plan_assembles_and_checks_local_sqlite():
-    plan = RuntimePlan(
-        services=(Service.SQLITE.required(),),
-        healthcheck=HealthcheckPolicy(
-            on_startup=True,
-            timeout_seconds=5,
-            overall_timeout_seconds=10,
-        ),
-    )
-
-    async with await assemble_service_runtime(
-        {
-            "DOCMESH_ENV": "integration",
-            "SQLITE_PATH": ":memory:",
-        },
-        plan=plan,
-    ) as runtime:
-        result = await runtime.check(timeout_seconds=5)
-
-        assert runtime.selected_services == frozenset({Service.SQLITE})
-        assert runtime.required_services == frozenset({Service.SQLITE})
-        assert runtime.require(Service.SQLITE).service_name == Service.SQLITE.value
-        assert result.ok is True
-        assert [(status.service, status.ok, status.required) for status in result.services] == [
-            (Service.SQLITE.value, True, True),
-        ]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "service",
     [
         pytest.param(Service.POSTGRES, id="postgres"),
         pytest.param(Service.MINIO, id="minio"),
         pytest.param(Service.MILVUS, id="milvus"),
+        pytest.param(Service.SQLITE, id="sqlite"),
     ],
 )
 async def test_runtime_plan_assembles_and_checks_real_service(service: Service):
