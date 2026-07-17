@@ -2,6 +2,7 @@ from .config import (
     CommonConfig,
     ConfigError,
     ConfigIssue,
+    EnvironmentDiagnosis,
     KeycloakDiscoveryConfig,
     KeycloakConfig,
     LangfuseConfig,
@@ -12,6 +13,8 @@ from .config import (
     PostgresConfig,
     ServiceConfigs,
     SqliteConfig,
+    ServiceConfigurationDiagnosis,
+    diagnose_services,
     load_available_service_configs,
     load_service_configs,
     require_minio_bucket,
@@ -19,6 +22,8 @@ from .config import (
     validate_runtime_security,
 )
 from .factories import (
+    SERVICE_CATALOG,
+    EnvironmentRequirement,
     MilvusRuntimeDefaults,
     MinioRuntimeDefaults,
     NatsConnectionBuilder,
@@ -30,6 +35,9 @@ from .factories import (
     ServiceClientProtocol,
     ServiceClientWrapper,
     ServiceClientWrapperError,
+    ServiceContainerProtocol,
+    ServiceDescriptor,
+    ServiceHandle,
     ServiceRuntime,
     assemble_service_runtime,
     assemble_services,
@@ -43,6 +51,18 @@ from .factories import (
     create_ollama_client,
     create_postgres_client,
     create_sqlite_client,
+)
+from .errors import (
+    ConfigurationError,
+    DocMeshError,
+    InvalidRuntimePlanError,
+    ServiceLookupError,
+    ServiceNotInitializedError,
+    ServiceNotSelectedError,
+    ServiceUnavailableError,
+    ShutdownError,
+    StartupCheckError,
+    UnknownServiceError,
 )
 from .function_logging import configure_logging
 from .health import HealthCheckError, HealthCheckResult, ServiceHealthStatus, async_check_all_services, check_all_services
@@ -60,6 +80,7 @@ from .keycloak import (
 )
 from .observability import build_service_log_event
 from .retry import retry_call
+from .runtime_plan import HealthcheckPolicy, RuntimePlan, Service, ServiceSelection
 from .security import mask_sensitive_value
 
 __all__ = [
@@ -68,11 +89,17 @@ __all__ = [
     "CommonConfig",
     "ConfigError",
     "ConfigIssue",
+    "ConfigurationError",
+    "DocMeshError",
+    "EnvironmentDiagnosis",
+    "EnvironmentRequirement",
     "KeycloakDiscoveryConfig",
     "KeycloakConfig",
     "configure_logging",
     "HealthCheckError",
     "HealthCheckResult",
+    "HealthcheckPolicy",
+    "InvalidRuntimePlanError",
     "KeycloakAuthService",
     "KeycloakProvisioner",
     "KeycloakTokenAuthenticationError",
@@ -90,6 +117,9 @@ __all__ = [
     "OllamaRuntimeDefaults",
     "PostgresConfig",
     "ProvisioningResult",
+    "RuntimePlan",
+    "SERVICE_CATALOG",
+    "Service",
     "ServiceBundle",
     "ServiceCloseError",
     "ServiceCloseFailure",
@@ -97,11 +127,23 @@ __all__ = [
     "ServiceClientProtocol",
     "ServiceClientWrapper",
     "ServiceClientWrapperError",
+    "ServiceConfigurationDiagnosis",
+    "ServiceContainerProtocol",
+    "ServiceDescriptor",
+    "ServiceHandle",
+    "ServiceLookupError",
+    "ServiceNotInitializedError",
+    "ServiceNotSelectedError",
     "ServiceRuntime",
+    "ServiceSelection",
+    "ServiceUnavailableError",
     "ServiceConfigs",
     "ServiceHealthStatus",
     "SqliteConfig",
+    "ShutdownError",
+    "StartupCheckError",
     "TokenValidationError",
+    "UnknownServiceError",
     "build_service_log_event",
     "assemble_services",
     "assemble_service_runtime",
@@ -117,6 +159,7 @@ __all__ = [
     "create_ollama_client",
     "create_postgres_client",
     "create_sqlite_client",
+    "diagnose_services",
     "load_available_service_configs",
     "load_service_configs",
     "require_minio_bucket",

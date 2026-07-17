@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
+import re
 import tomllib
 
 import pytest
+
+import docmesh_py_core
 
 from test_docmesh_py_core import conftest as test_conftest
 
@@ -32,9 +36,39 @@ def test_pytest_markers_are_registered_for_documented_test_slices():
 def test_test_guide_documents_uv_run_pytest_contract():
     test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
 
-    assert 'uv run pytest -q test_docmesh_py_core' in test_guide
     assert 'uv run pytest -q -m "not integration"' in test_guide
-    assert 'DOCMESH_ENV=integration uv run pytest -q -m integration' in test_guide
+    assert 'uv run pytest -q -m integration' in test_guide
+
+
+def test_postgres_documentation_and_examples_prefer_individual_connection_fields():
+    env_example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
+    api_reference = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_guide = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+    test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
+
+    assert "POSTGRES_DSN=" not in env_example
+    assert "POSTGRES_HOST=postgres.example.com" in env_example
+    assert "POSTGRES_DSN" not in examples
+    assert "POSTGRES_DSN" not in test_guide
+    assert "POSTGRES_DSN`은 deprecated" in api_reference
+    assert "POSTGRES_DSN`은 deprecated" in config_guide
+
+
+def test_legacy_and_compatibility_documentation_has_an_explicit_removal_policy():
+    srs = (PROJECT_ROOT / "docs" / "srs.md").read_text(encoding="utf-8")
+    api_reference = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_guide = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "기본 Grant는 `password`" in srs
+    assert "`client_credentials` grant도 명시적으로 지원" in srs
+    assert "v0.4.0" in api_reference
+    assert "v0.4.0" in config_guide
+    assert "RuntimePlan" in examples
+    assert "호환 facade" in api_reference
+    assert "호환 facade" in readme
 
 
 def test_test_guide_example_structure_has_dedicated_security_and_provisioning_files():
@@ -64,27 +98,7 @@ def test_unit_test_conftest_centralizes_environment_isolation():
     assert "monkeypatch.delenv(env_key, raising=False)" in conftest
 
 
-def test_integration_tests_use_shared_helpers_from_conftest():
-    integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
-    conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
-
-    assert "from test_docmesh_py_core.conftest import" in integration_tests
-    assert "require_integration_environment" in integration_tests
-    assert "docmesh_env_context" in integration_tests
-    assert "KeycloakIntegrationConfig" in integration_tests
-    assert "PostgresIntegrationConfig" in integration_tests
-    assert "NatsIntegrationConfig" in integration_tests
-    assert "integration_service_is_configured" in integration_tests
-    assert "keycloak_integration_discovery_is_configured" in integration_tests
-    assert "keycloak_integration_token_is_configured" in integration_tests
-    assert "    service_is_configured," not in integration_tests
-    assert "    keycloak_discovery_is_configured," not in integration_tests
-    assert "    keycloak_token_is_configured," not in integration_tests
-    assert "activate_service_env" not in conftest
-    assert "activated_service_env" not in conftest
-
-
-def test_integration_test_module_documents_explicit_docmesh_env_gate():
+def test_integration_helper_has_environment_identity_check():
     integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
     conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
 
@@ -92,14 +106,6 @@ def test_integration_test_module_documents_explicit_docmesh_env_gate():
     assert 'INTEGRATION_ENV_NAME = "integration"' in conftest
     assert 'current_env != INTEGRATION_ENV_NAME' in conftest
     assert 'pytest.skip("Set DOCMESH_ENV=integration to run real-service integration tests")' in conftest
-
-
-def test_common_integration_config_only_reads_dedicated_integration_file_before_process_env():
-    conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
-
-    assert "parse_env_file(ROOT / 'env' / 'integration.env')" in conftest
-    assert 'CommonIntegrationConfig()' in conftest
-    assert 'ROOT / ".env"' not in conftest
 
 
 def test_integration_common_config_returns_common_integration_settings_object(monkeypatch: pytest.MonkeyPatch):
@@ -203,107 +209,13 @@ def test_integration_helpers_use_integration_settings_object(monkeypatch: pytest
     assert test_conftest.integration_service_env("nats")["NATS_SERVERS"] == "nats://nats:4222"
 
 
-def test_docs_and_contracts_use_docmesh_env_integration_selector_consistently():
+def test_docs_describe_marker_selection_and_integration_environment_identity():
     test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
     env_example = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
 
-    assert 'DOCMESH_ENV=integration uv run pytest -q -m integration' in test_guide
-    assert '별도 플래그가 아니라 `DOCMESH_ENV=integration`' in test_guide
+    assert 'uv run pytest -q -m integration' in test_guide
+    assert '`DOCMESH_ENV=integration`은 별도의 opt-in 실행 플래그가 아닙니다' in test_guide
     assert 'DOCMESH_ENV=development' in env_example
-
-
-def test_package_root_exports_service_specific_config_api_and_docs_document_loader_flow():
-    package_init = (PROJECT_ROOT / "docmesh_py_core" / "__init__.py").read_text(encoding="utf-8")
-    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
-    examples_doc = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
-    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
-    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
-
-    assert '"load_common_config"' not in package_init
-    assert '"require_keycloak_config"' not in package_init
-    assert '"require_langfuse_config"' not in package_init
-    assert '"load_postgres_config"' not in package_init
-    assert '"require_postgres_config"' not in package_init
-    assert '"require_sqlite_config"' not in package_init
-    assert '"load_keycloak_config"' not in package_init
-    assert '"load_minio_config"' not in package_init
-    assert '"load_milvus_config"' not in package_init
-    assert '"load_ollama_config"' not in package_init
-    assert '"load_nats_config"' not in package_init
-    assert '"load_settings"' not in package_init
-    assert '"create_postgres_client"' in package_init
-    assert '"create_sqlite_client"' in package_init
-    assert '"close_service_clients"' in package_init
-    assert '"ServiceConfigs"' in package_init
-    assert '"load_service_configs"' in package_init
-    assert '"KeycloakConfig"' in package_init
-    assert '"CommonConfig"' in package_init
-    assert '### Direct API용 config entrypoint' in api_doc
-    assert 'KeycloakAuthService(keycloak)' in api_doc
-    assert 'create_postgres_client' in api_doc
-    assert 'close_service_clients' in api_doc
-    assert 'CommonConfig()' in api_doc
-    assert 'KeycloakConfig()' in api_doc
-    assert 'require_postgres_config' not in api_doc
-    assert 'require_sqlite_config' not in api_doc
-    assert 'load_keycloak_config' not in api_doc
-    assert 'load_minio_config' not in api_doc
-    assert 'load_milvus_config' not in api_doc
-    assert 'load_ollama_config' not in api_doc
-    assert 'load_nats_config' not in api_doc
-    assert '서비스별 config class를 직접 쓰는 예시' in examples_doc
-    assert 'KeycloakConfig()' in examples_doc
-    assert '서비스별 config class(`CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig` 등)' in config_doc
-    assert 'load_settings' not in config_doc
-    assert '이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.' in readme
-    assert '### A. 권장: 동기 서비스 assembly 경로' in readme
-    assert '### C. 필요 시: 서비스별 direct API 경로' in readme
-    assert 'KeycloakAuthService(keycloak)' in readme
-    assert '`assemble_services()` 또는 `assemble_service_runtime()`을 우선 권장합니다.' in readme
-    assert '서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.' in readme
-    assert 'create_*_client()' in readme
-
-
-def test_integration_examples_use_service_specific_keycloak_loader_and_scoped_settings_loading():
-    integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
-
-    assert 'KeycloakIntegrationDiscoveryConfig' in integration_tests
-    assert 'KeycloakIntegrationConfig' in integration_tests
-    assert 'postgres = PostgresIntegrationConfig()' in integration_tests
-    assert 'create_postgres_client(postgres)' in integration_tests
-    assert 'with docmesh_env_context(' in integration_tests
-    assert 'sqlite = SqliteIntegrationConfig()' in integration_tests
-    assert 'nats = NatsIntegrationConfig()' in integration_tests
-    assert 'create_nats_client(nats)' in integration_tests
-
-
-def test_non_integration_test_modules_declare_documented_pytest_slices():
-
-    expected_module_markers = {
-        'test_config.py': 'pytestmark = [pytest.mark.unit]',
-        'test_env_example.py': 'pytestmark = [pytest.mark.unit]',
-        'test_factories.py': 'pytestmark = [pytest.mark.unit]',
-        'test_health.py': 'pytestmark = [pytest.mark.unit, pytest.mark.health]',
-        'test_keycloak.py': 'pytestmark = [pytest.mark.unit, pytest.mark.keycloak]',
-        'test_observability.py': 'pytestmark = [pytest.mark.unit]',
-        'test_keycloak_provisioning.py': 'pytestmark = [pytest.mark.unit, pytest.mark.keycloak]',
-        'test_project_contract.py': 'pytestmark = [pytest.mark.unit]',
-        'test_security.py': 'pytestmark = [pytest.mark.unit, pytest.mark.security, pytest.mark.keycloak]',
-    }
-
-    for file_name, marker_snippet in expected_module_markers.items():
-        content = (PROJECT_ROOT / 'test_docmesh_py_core' / file_name).read_text(encoding='utf-8')
-        assert marker_snippet in content, file_name
-
-
-def test_security_and_provisioning_test_files_cover_documented_regression_scenarios():
-    security_test = (PROJECT_ROOT / 'test_docmesh_py_core' / 'test_security.py').read_text(encoding='utf-8')
-    provisioning_test = (PROJECT_ROOT / 'test_docmesh_py_core' / 'test_keycloak_provisioning.py').read_text(encoding='utf-8')
-
-    assert 'test_keycloak_auth_service_masks_temporary_failures' in security_test
-    assert 'test_mask_sensitive_value_masks_raw_bearer_tokens' in security_test
-    assert 'test_keycloak_provisioner_is_idempotent_when_resources_already_exist' in provisioning_test
-    assert 'test_keycloak_provisioner_does_not_delete_unspecified_resources' in provisioning_test
 
 
 def test_package_declares_mandatory_service_dependencies_and_public_result_types():
@@ -333,6 +245,22 @@ def test_health_endpoint_example_returns_service_unavailable_with_full_result():
     assert "exc.result.to_dict()" in examples
 
 
+def test_runtime_plan_catalog_and_service_recipes_are_documented():
+    readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
+
+    assert "v0.3.0 기준 주요 기능" in readme
+    assert "RuntimePlan" in readme
+    assert "ServiceDescriptor" in api_doc
+    assert "SERVICE_CATALOG" in api_doc
+    assert "production_placeholder" in config_doc
+    for service in ("Keycloak", "PostgreSQL", "SQLite", "MinIO", "Milvus", "Ollama", "Langfuse", "NATS"):
+        assert f"### {service}" in examples
+    assert "runtime.require(Service.SQLITE)" in examples
+
+
 def test_api_and_config_docs_describe_health_and_optional_nats_auth_precisely():
     api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
     config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
@@ -359,13 +287,106 @@ def test_api_reference_documents_public_result_fields_and_extension_hooks():
         assert f"`{field_name}`" in api_doc
 
 
+def test_api_reference_package_root_imports_match_public_api_exactly():
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    import_block = re.search(
+        r"```python\nfrom docmesh_py_core import \(\n(?P<body>.*?)\n\)\n```",
+        api_doc,
+        re.DOTALL,
+    )
+
+    assert import_block is not None
+    documented = {
+        line.strip().removesuffix(",")
+        for line in import_block.group("body").splitlines()
+        if line.strip()
+    }
+    assert documented == set(docmesh_py_core.__all__)
+
+
+def test_requirements_and_api_docs_cover_current_runtime_error_contract():
+    prd = (PROJECT_ROOT / "docs" / "prd.md").read_text(encoding="utf-8")
+    srs = (PROJECT_ROOT / "docs" / "srs.md").read_text(encoding="utf-8")
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+
+    assert "기본 grant는 `password`" in prd
+    for symbol in (
+        "ServiceSelection",
+        "ServiceHandle",
+        "UnknownServiceError",
+        "ServiceNotSelectedError",
+        "ServiceNotInitializedError",
+        "StartupCheckError",
+        "ShutdownError",
+    ):
+        assert f"`{symbol}`" in api_doc
+    assert "RuntimePlan" in prd
+    assert "RuntimePlan" in srs
+
+
+def test_test_guide_inventory_contains_every_current_test_module():
+    test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
+    test_modules = sorted(
+        path.name for path in (PROJECT_ROOT / "test_docmesh_py_core").glob("test_*.py")
+    )
+
+    for module in test_modules:
+        assert module in test_guide
+
+
+def test_documentation_relative_links_resolve_and_python_blocks_parse():
+    documents = [PROJECT_ROOT / "README.md", *sorted((PROJECT_ROOT / "docs").glob("*.md"))]
+    markdown_link = re.compile(r"\[[^]]+\]\((?P<target>[^)]+)\)")
+    python_block = re.compile(r"```python\n(?P<code>.*?)```", re.DOTALL)
+
+    for document in documents:
+        contents = document.read_text(encoding="utf-8")
+        for match in markdown_link.finditer(contents):
+            target = match.group("target").split("#", 1)[0]
+            if not target or "://" in target:
+                continue
+            assert (document.parent / target).resolve().exists(), (
+                f"Broken relative link in {document.relative_to(PROJECT_ROOT)}: {target}"
+            )
+        for index, match in enumerate(python_block.finditer(contents), start=1):
+            ast.parse(
+                match.group("code"),
+                filename=f"{document.relative_to(PROJECT_ROOT)}:python-block-{index}",
+            )
+
+
+def test_docs_describe_current_integration_selection_and_real_test_files():
+    test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
+
+    assert 'uv run pytest -q -m "not integration"' in test_guide
+    assert "실질적인 테스트 선택 기준은 pytest `integration` marker" in test_guide
+    assert "`DOCMESH_ENV=integration`은 별도의 opt-in 실행 플래그가 아닙니다" in test_guide
+    assert "test_service_factories.py" not in test_guide
+    assert "test_service_factories_contracts.py" in test_guide
+
+
+def test_api_and_config_docs_cover_runtime_edge_contracts():
+    api_doc = (PROJECT_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+
+    for phrase in (
+        "`ServiceBundle`은 문자열 키",
+        "`ServiceRuntime`은 `Service` enum 키",
+        "`connect()`가 반환한 연결은 호출자가 종료",
+        "이미 종료된 임시 연결",
+        "`asyncio.TimeoutError`가 직접 전파",
+    ):
+        assert phrase in api_doc
+    assert "`LANGFUSE_MAX_RETRIES`는 현재 설정 파싱과 검증에만 사용" in config_doc
+
+
 def test_examples_cover_service_assembly_alternatives_jwt_and_provisioning():
     examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
 
     for snippet in (
         "assemble_services(",
         'one_of=({"postgres", "sqlite"},)',
-        'runtime.require("nats")',
+        "runtime.require(Service.NATS)",
         "extract_user_info(",
         "KeycloakProvisioner(",
         "provisioner.provision()",

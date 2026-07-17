@@ -112,11 +112,11 @@ class Settings(BaseSettings):
 
 ### PostgreSQL (`POSTGRES_`)
 
-`POSTGRES_DSN` 설정 시 개별 변수보다 우선.
+`POSTGRES_DSN`은 deprecated이며 개별 연결 변수와 함께 설정할 수 없다. 새 설정은 개별 변수를 사용한다.
 
 | 변수 | 필수 | 기본값 | 설명 |
 |------|------|--------|------|
-| `POSTGRES_DSN` | 조건부 | - | 연결 URI |
+| `POSTGRES_DSN` | deprecated | - | 하위 호환용 연결 URI; 사용 시 경고 |
 | `POSTGRES_HOST` | 조건부 | - | 데이터베이스 호스트 |
 | `POSTGRES_PORT` | - | `5432` | 포트 |
 | `POSTGRES_DB` | 조건부 | - | 데이터베이스 이름 |
@@ -126,6 +126,8 @@ class Settings(BaseSettings):
 | `POSTGRES_CONNECT_TIMEOUT_SECONDS` | - | `10` | 연결 제한 시간 |
 | `POSTGRES_POOL_SIZE` | - | `5` | 커넥션 풀 크기 |
 | `POSTGRES_MAX_OVERFLOW` | - | `10` | 최대 초과 연결 수 |
+
+DSN과 `POSTGRES_HOST`/`POSTGRES_PORT`/`POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD` 중 하나라도 혼용하면 설정 오류가 발생한다.
 
 ### SQLite (`SQLITE_`)
 
@@ -220,7 +222,8 @@ SQLite는 PostgreSQL과 별도 설정 집합으로 관리되며, `SQLITE_*` 환�
 | Production + `MINIO_SECURE=false` | MinIO는 production에서 HTTPS 필수 |
 | Production + `MILVUS_SECURE=false` | Milvus는 production에서 TLS 필수 |
 | `LANGFUSE_ENABLED=true` + key 미설정 | Langfuse 활성화 시 HOST/PUBLIC_KEY/SECRET_KEY 필수 |
-| `POSTGRES_DSN` 없음 + HOST/DB/USER/PASSWORD 중 누락 | PostgreSQL 연결 정보 불충분 |
+| 개별 HOST/DB/USER/PASSWORD 중 누락 | PostgreSQL 연결 정보 불충분 |
+| `POSTGRES_DSN` + 개별 연결 필드 혼용 | PostgreSQL 연결 표현이 중복됨 |
 | `SQLITE_PATH` 없음 + SQLite 사용을 기대하는 코드 경로 진입 | SQLite 연결 정보 불충분 |
 | `NATS_USER/PASSWORD` + `NATS_TOKEN` 동시 설정 | NATS 인증 방식은 하나만 선택 |
 | `KEYCLOAK_PROVISIONING_ENABLED=true` + Admin 인증정보 없음 | 프로비저닝에 Admin 인증정보 필요 |

@@ -6,17 +6,19 @@
 
 - 서비스별 환경변수 로딩/검증 중복
 - PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS, Keycloak 연동 방식 불일치
-- 연결 실패와 재시도 정책의 파편화
+- Keycloak 토큰 재시도와 공통 retry helper의 중복 구현
 - 토큰, 비밀번호, DSN 같은 민감정보의 로그 노출 위험
 - Keycloak 토큰 획득/JWT 검증/사용자 정보 추출 코드 중복
 
 ## 지원 범위
 
-v0.1.x 기준 주요 기능:
+v0.3.0 기준 주요 기능:
 
 - 환경변수 기반 설정 로딩 및 검증
+- 네트워크 연결 전 설정 진단과 typed `RuntimePlan`
 - 서비스별 클라이언트 생성 인터페이스
 - 개별/집계 헬스체크
+- 동기 `ServiceBundle` 및 비동기 `ServiceRuntime` lifecycle 관리
 - Keycloak Access Token 획득
 - JWT 검증 및 표준 사용자 정보 추출
 - Keycloak Realm/Client/Role 프로비저닝
@@ -34,7 +36,7 @@ uv add git+https://github.com/kyundae-kim/docmesh-py-core.git
 
 ```bash
 uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@main
-uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.1.2
+uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.2.0
 ```
 
 ### 저장소를 직접 열어 작업할 때
@@ -50,6 +52,8 @@ uv sync
 ## 빠른 시작
 
 이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
+
+기존 `docmesh_py_core.config`와 `docmesh_py_core.factories` 모듈은 import 호환성을 위한 호환 facade입니다. 신규 코드는 package root에서 공개 API를 import하고, 비동기 조립에는 typed `RuntimePlan`을 사용하세요. `diagnose_services()`와 `assemble_service_runtime()`의 legacy 선택 인자는 v0.4.0 제거를 목표로 합니다.
 
 - 애플리케이션 startup/shutdown에서 서비스 lifecycle을 관리할 때는 `assemble_services()` 또는 `assemble_service_runtime()`을 먼저 선택합니다.
 - Keycloak 인증처럼 특정 기능만 사용하거나, CLI·배치·테스트에서 SDK 옵션과 lifecycle을 직접 제어해야 할 때만 서비스별 config/factory API를 사용합니다.
@@ -98,20 +102,22 @@ with bundle:
 - FastAPI 등 async lifespan에서 서비스를 함께 관리함
 
 ```python
-from docmesh_py_core import assemble_service_runtime
+from docmesh_py_core import HealthcheckPolicy, RuntimePlan, Service, assemble_service_runtime
 
+plan = RuntimePlan(
+    services=(Service.SQLITE.required(), Service.NATS.required()),
+    healthcheck=HealthcheckPolicy(on_startup=True, timeout_seconds=5),
+)
 runtime = await assemble_service_runtime(
     {
         "SQLITE_PATH": ":memory:",
         "NATS_SERVERS": "nats://localhost:4222",
     },
-    services={"sqlite", "nats"},
-    required={"sqlite", "nats"},
-    check_on_startup=True,
+    plan=plan,
 )
 
 async with runtime:
-    nats = runtime.require("nats")
+    nats = runtime.require(Service.NATS)
 ```
 
 ### C. 필요 시: 서비스별 direct API 경로
@@ -131,7 +137,7 @@ common = CommonConfig()
 keycloak = KeycloakConfig()
 auth = KeycloakAuthService(keycloak)
 
-token = auth.fetch_access_token()
+token = auth.fetch_access_token(username="alice", password="wonderland")
 
 print(common.env)
 print(token.token_type, token.expires_in)
@@ -146,14 +152,14 @@ print(token.token_type, token.expires_in)
 
 적합한 상황:
 
-- 애플리케이션이 이 라이브러리의 표준 서비스 묶음을 전반적으로 사용함
-- 시작 시점에 전체 환경 구성을 한 번에 검증하고 싶음
-- 배포/운영에서 누락된 env를 초기에 빠르게 발견하고 싶음
+- PostgreSQL 한 서비스만 직접 구성함
+- SQLAlchemy `engine_options` 또는 `client_factory`를 직접 제어함
+- CLI·배치·단위 테스트에서 aggregate lifecycle이 필요하지 않음
 
 기본 순서:
 
 1. 환경변수 준비
-2. `load_service_configs()`로 전체 설정 로딩/검증
+2. `load_service_configs(services={"postgres"})`로 PostgreSQL 설정 로딩/검증
 3. 필요한 서비스만 `create_*_client()`로 생성
 4. 시작 시점에 `check()` 또는 `check_all_services()` 호출
 5. 종료 시 `close_service_clients()` 또는 개별 `close()` 호출
@@ -238,7 +244,7 @@ from docmesh_py_core import KeycloakAuthService, KeycloakConfig
 keycloak = KeycloakConfig()
 auth = KeycloakAuthService(keycloak)
 
-token = auth.fetch_access_token()
+token = auth.fetch_access_token(username="alice", password="wonderland")
 user = auth.extract_user_info("Bearer <jwt>")
 
 print(token.token_type, token.expires_in)
@@ -249,13 +255,19 @@ print(user.sub, user.preferred_username)
 
 대표 공개 타입/함수:
 
-- 설정: `CommonConfig`, `KeycloakConfig`, `PostgresConfig`, `SqliteConfig`, `ServiceConfigs`
-- 설정 진입점: `CommonConfig`, `KeycloakConfig`, `LangfuseConfig`, `PostgresConfig`, `SqliteConfig`, `load_service_configs`
-- 생성 함수: `create_keycloak_client`, `create_postgres_client`, `create_sqlite_client`, `create_nats_client`
-- 런타임: `KeycloakAuthService`, `KeycloakProvisioner`, `assemble_services`, `assemble_service_runtime`, `check_all_services`, `async_check_all_services`, `close_service_clients`, `async_close_service_clients`
-- 에러: `ConfigError`, `ServiceClientError`, `ServiceClientWrapperError`
+- 설정: 서비스별 `*Config`, `ServiceConfigs`, `load_service_configs`, `load_available_service_configs`, `diagnose_services`
+- 생성 함수: 8개 서비스의 `create_*_client`
+- 계획/카탈로그: `Service`, `ServiceSelection`, `RuntimePlan`, `HealthcheckPolicy`, `SERVICE_CATALOG`
+- 런타임: `ServiceBundle`, `ServiceRuntime`, `ServiceHandle`, `assemble_services`, `assemble_service_runtime`
+- 헬스/종료: `check_all_services`, `async_check_all_services`, `close_service_clients`, `async_close_service_clients`
+- Keycloak: `KeycloakAuthService`, `KeycloakProvisioner`
+- 에러: `DocMeshError` 기반 설정·조회·가용성·종료 오류와 Keycloak 인증/JWT 오류
 
 자세한 목록은 [docs/api.md](./docs/api.md)를 참고하세요.
+
+- 환경변수와 조건부 필수값: [docs/config.md](./docs/config.md)
+- 복사·응용 가능한 통합 예제: [docs/examples.md](./docs/examples.md)
+- 테스트 marker와 실행 방법: [docs/test.md](./docs/test.md)
 
 ## 설계 요약
 

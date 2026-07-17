@@ -7,7 +7,7 @@
 - 환경변수 기반 설정 검증 보장
 - 서비스별 클라이언트 생성 계약 보장
 - `health check` / `ping` / `check` 인터페이스 검증
-- 예외와 로그에서 민감정보 비노출 보장
+- wrapper·healthcheck·구조화 이벤트의 마스킹 대상 필드에서 민감정보 비노출 보장
 - Keycloak 프로비저닝, 토큰 획득, JWT 검증 회귀 방지
 - 로깅/재시도/관측성 helper 계약 유지
 
@@ -26,7 +26,7 @@
 2. **통합 테스트**
    - 실제 SDK 또는 테스트 서비스 사용
    - PostgreSQL, MinIO, Milvus, NATS, Keycloak, Ollama, Langfuse 대상
-   - `DOCMESH_ENV=integration`일 때만 실행
+   - pytest `integration` marker로 선택/제외
 
 3. **보안/회귀 테스트**
    - 민감정보 노출 방지 검증
@@ -44,7 +44,8 @@
 ### integration 테스트 방침
 
 - integration 테스트는 실제 네트워크, 실제 SDK, 테스트 컨테이너 또는 별도 테스트용 서비스에 연결합니다. SQLite 항목은 외부 서비스 없이 로컬 `:memory:` 데이터베이스를 사용하는 integration-marked smoke test입니다.
-- 외부 서비스 테스트의 실행 조건은 별도 플래그가 아니라 `DOCMESH_ENV=integration` 실행 환경 식별자를 기준으로 합니다.
+- 실질적인 테스트 선택 기준은 pytest `integration` marker입니다. 기본 단위 테스트는 `-m "not integration"`, 통합 테스트는 `-m integration`으로 선택합니다.
+- `DOCMESH_ENV=integration`은 별도의 opt-in 실행 플래그가 아닙니다. 현재 helper의 `CommonIntegrationConfig`가 `base_integration_env()`와 `env/integration.env`를 통해 이 값을 구성하므로, `require_integration_environment()`는 marker로 선택된 테스트의 유효 환경을 확인하는 진단 역할입니다.
 - `test_docmesh_py_core/conftest.py`의 integration helper는 `env/integration.env`와 프로세스 환경을 조합해 전용 `*IntegrationConfig`를 생성합니다.
 - service별 integration 테스트는 일반 `load_service_configs()` 전체 로더보다 서비스별 integration config class를 직접 사용하는 경로를 우선합니다.
 - 실패 원인 분석을 위해 endpoint, marker, 환경 구분은 남기되 secret/token/password는 남기지 않습니다.
@@ -70,7 +71,7 @@
 대표 시나리오:
 
 - `KEYCLOAK_URL` 누락 시 설정 오류 발생
-- `POSTGRES_DSN`이 있으면 host/user/password 조합보다 우선
+- PostgreSQL DSN과 개별 연결 필드의 혼용 거부 및 deprecated DSN 경고
 - `LANGFUSE_ENABLED=false`일 때 Langfuse key 미입력 허용
 - `NATS_USER/NATS_PASSWORD`, `NATS_TOKEN`, `NATS_CREDS_FILE` 동시 설정 시 오류
 - `KEYCLOAK_TOKEN_GRANT_TYPE=password`는 설정 로딩 시 허용되며, 실제 호출에서 함수 인자 username/password가 필요
@@ -79,7 +80,12 @@
 
 권장 테스트 파일:
 
-- `test_docmesh_py_core/test_config.py`
+- `test_docmesh_py_core/test_settings.py`
+- `test_docmesh_py_core/test_settings_contracts.py`
+- `test_docmesh_py_core/test_config_loading.py`
+- `test_docmesh_py_core/test_config_loading_contracts.py`
+- `test_docmesh_py_core/test_config_diagnostics.py`
+- `test_docmesh_py_core/test_config_diagnostics_contracts.py`
 - `test_docmesh_py_core/test_env_example.py`
 
 ### 서비스 factory / builder
@@ -111,7 +117,14 @@
 
 권장 테스트 파일:
 
-- `test_docmesh_py_core/test_factories.py`
+- `test_docmesh_py_core/test_service_clients.py`
+- `test_docmesh_py_core/test_service_clients_contracts.py`
+- `test_docmesh_py_core/test_service_factories_contracts.py`
+- `test_docmesh_py_core/test_service_catalog.py`
+- `test_docmesh_py_core/test_service_containers.py`
+- `test_docmesh_py_core/test_service_containers_contracts.py`
+- `test_docmesh_py_core/test_service_assembly.py`
+- `test_docmesh_py_core/test_service_assembly_contracts.py`
 
 ### health check 집계
 
@@ -134,7 +147,7 @@
 검증 대상:
 
 - `build_service_log_event()`의 표준 필드 구성
-- 민감한 error/extra 필드 마스킹
+- 민감한 error/extra 필드 마스킹과 `host` 비마스킹 계약
 - `retry_call()`의 지수 백오프
 - `KeycloakAuthService.fetch_access_token()` 재시도 이벤트 로깅
 - `configure_logging()`의 파일 출력 및 `DOCMESH_LOG_LEVEL` 해석
@@ -143,6 +156,25 @@
 권장 테스트 파일:
 
 - `test_docmesh_py_core/test_observability.py`
+- `test_docmesh_py_core/test_function_logging.py`
+- `test_docmesh_py_core/test_error_utils.py`
+
+### Runtime plan / typed runtime
+
+검증 대상:
+
+- `Service`, `ServiceSelection`, `RuntimePlan`, `HealthcheckPolicy` 정규화와 검증
+- package-root 공개 오류 taxonomy와 `reason_code` / `remediation`
+- typed service 조회에서 미선택과 미초기화 오류 구분
+- legacy 인자 경고와 `plan` 혼합 거부
+- 서비스 카탈로그 기반 sync/async runtime 조립
+
+권장 테스트 파일:
+
+- `test_docmesh_py_core/test_runtime_plan.py`
+- `test_docmesh_py_core/test_runtime_plan_integration.py`
+- `test_docmesh_py_core/test_public_api_contract.py`
+- `test_docmesh_py_core/test_public_api_documentation.py` (package-root `__all__`와 API/config/examples 추적 인덱스 동기화)
 
 ### 민감정보 마스킹 / 보안
 
@@ -198,7 +230,7 @@
 
 다음 항목은 단위 테스트와 분리해 운영합니다.
 
-- Keycloak discovery / token / provisioning smoke test
+- Keycloak discovery / token / JWT 추출 smoke test
 - PostgreSQL `SELECT 1` 실제 수행
 - SQLite `SELECT 1` 실제 수행
 - MinIO `list_buckets()` 실제 수행
@@ -206,19 +238,23 @@
 - Ollama `ps()` 실제 수행
 - Langfuse `auth_check()` 실제 수행
 - NATS connect + flush 실제 수행
+- `RuntimePlan` 기반 SQLite 조립·startup healthcheck·typed lookup 검증
+- `RuntimePlan` 기반 PostgreSQL·MinIO·Milvus 개별 조립 및 실서비스 healthcheck 검증
+- `RuntimePlan` 기반 SQLite/NATS 동기·비동기 병렬 healthcheck 검증
 
 ### 실행 환경 구성
 
-- 로컬 실행은 `env/integration.env`를 우선 기준으로 삼고, 프로세스 환경변수가 이를 덮을 수 있습니다.
-- 외부 서비스 integration 테스트는 helper를 통해 `DOCMESH_ENV=integration`이 아니면 skip 합니다. SQLite `:memory:` smoke test는 자체 격리 환경을 구성하므로 이 외부 서비스 gate를 호출하지 않습니다.
+- 로컬 서비스 설정은 `env/integration.env`를 기준으로 읽고, 각 `*IntegrationConfig`에서는 프로세스 환경변수가 같은 키를 덮을 수 있습니다.
+- `DOCMESH_ENV=integration`은 별도의 opt-in 실행 플래그가 아닙니다. 외부 서비스 실행 여부는 marker 선택과 서비스별 설정 완전성에 의해 결정되며, SQLite `:memory:` smoke test는 외부 서비스 없이 실행됩니다.
 - 테스트 데이터는 운영 계정이 아닌 전용 realm, bucket, database, client, token으로 분리합니다.
 
 예시:
 
 ```bash
 uv run pytest -q -m "not integration"
-DOCMESH_ENV=integration uv run pytest -q -m integration
-DOCMESH_ENV=integration uv run pytest -q test_docmesh_py_core/test_integration_services.py
+uv run pytest -q -m integration
+uv run pytest -q test_docmesh_py_core/test_integration_services.py
+uv run pytest -q test_docmesh_py_core/test_runtime_plan_integration.py
 ```
 
 ---
@@ -237,14 +273,17 @@ DOCMESH_ENV=integration uv run pytest -q test_docmesh_py_core/test_integration_s
 
 ---
 
-## 예시 테스트 구조
+## 현재 테스트 구조
 
 ```text
 test_docmesh_py_core/
 ├── conftest.py
-├── test_config.py
+├── test_config_diagnostics.py
+├── test_config_diagnostics_contracts.py
+├── test_config_loading.py
+├── test_config_loading_contracts.py
 ├── test_env_example.py
-├── test_factories.py
+├── test_error_utils.py
 ├── test_function_logging.py
 ├── test_health.py
 ├── test_integration_services.py
@@ -252,7 +291,21 @@ test_docmesh_py_core/
 ├── test_keycloak_provisioning.py
 ├── test_observability.py
 ├── test_project_contract.py
-└── test_security.py
+├── test_public_api_contract.py
+├── test_public_api_documentation.py
+├── test_runtime_plan.py
+├── test_runtime_plan_integration.py
+├── test_security.py
+├── test_service_assembly.py
+├── test_service_assembly_contracts.py
+├── test_service_catalog.py
+├── test_service_clients.py
+├── test_service_clients_contracts.py
+├── test_service_containers.py
+├── test_service_containers_contracts.py
+├── test_service_factories_contracts.py
+├── test_settings.py
+└── test_settings_contracts.py
 ```
 
 ---
@@ -278,11 +331,10 @@ test_docmesh_py_core/
 ## 권장 실행 명령
 
 ```bash
-uv run pytest -q test_docmesh_py_core
-uv run pytest -q test_docmesh_py_core/test_factories.py
-uv run pytest -q test_docmesh_py_core/test_keycloak.py
 uv run pytest -q -m "not integration"
-DOCMESH_ENV=integration uv run pytest -q -m integration
+uv run pytest -q test_docmesh_py_core/test_service_assembly.py test_docmesh_py_core/test_service_factories_contracts.py
+uv run pytest -q test_docmesh_py_core/test_keycloak.py
+uv run pytest -q -m integration
 ```
 
 ---
