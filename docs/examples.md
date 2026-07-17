@@ -305,6 +305,8 @@ asyncio.run(builder.check())
 
 ### Keycloak
 
+실행 전 [Keycloak 설정 계약](./config.md#31-keycloak-discovery--auth)을 준비하세요. 기본 password grant로 `client.check()`를 실행하려면 `KEYCLOAK_TOKEN_USERNAME`과 `KEYCLOAK_TOKEN_PASSWORD`도 모두 필요합니다.
+
 ```python
 from docmesh_py_core import create_keycloak_client, load_service_configs
 
@@ -320,6 +322,8 @@ finally:
 
 ### PostgreSQL
 
+실행 전 [PostgreSQL 최소 설정](./config.md#32-postgresql)을 준비하세요. 권장 경로는 `POSTGRES_HOST`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` 조합입니다. legacy 연결 URI 호환 경로의 사용 여부와 제거 일정은 설정 문서에서 확인하세요.
+
 ```python
 from docmesh_py_core import create_postgres_client, load_service_configs
 
@@ -332,6 +336,8 @@ finally:
 ```
 
 ### SQLite
+
+실행 전 [SQLite 설정](./config.md#33-sqlite)에서 `SQLITE_PATH`를 설정하세요. 로컬 smoke test에는 `:memory:`를 사용할 수 있습니다.
 
 ```python
 from docmesh_py_core import create_sqlite_client, load_service_configs
@@ -346,6 +352,8 @@ finally:
 
 ### MinIO
 
+실행 전 [MinIO 최소 설정](./config.md#34-minio)인 `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`를 준비하세요. production 환경에서는 `MINIO_SECURE=true`를 유지해야 합니다.
+
 ```python
 from docmesh_py_core import create_minio_client, load_service_configs
 
@@ -358,6 +366,8 @@ finally:
 ```
 
 ### Milvus
+
+실행 전 [Milvus 설정](./config.md#35-milvus)에서 `MILVUS_URI`를 설정하세요. production 환경에서는 `MILVUS_SECURE=true`가 필요합니다.
 
 ```python
 from docmesh_py_core import create_milvus_client, load_service_configs
@@ -372,6 +382,8 @@ finally:
 
 ### Ollama
 
+실행 전 [Ollama 설정](./config.md#36-ollama)에서 `OLLAMA_HOST`를 설정하세요.
+
 ```python
 from docmesh_py_core import create_ollama_client, load_service_configs
 
@@ -384,6 +396,8 @@ finally:
 ```
 
 ### Langfuse
+
+실행 전 [Langfuse 설정](./config.md#37-langfuse)을 확인하세요. `LANGFUSE_ENABLED=false`이면 필수 key 없이 설정을 읽고 factory는 `None`을 반환합니다.
 
 ```python
 from docmesh_py_core import create_langfuse_client, load_service_configs
@@ -398,6 +412,8 @@ if client is not None:
 ```
 
 ### NATS
+
+실행 전 [NATS 설정 및 인증 모드](./config.md#38-nats)를 준비하세요. `builder.check()`는 임시 연결을 종료하며, 지속 연결이 필요하면 `await builder.connect()`의 반환값을 호출자가 관리해야 합니다.
 
 ```python
 from docmesh_py_core import create_nats_client, load_service_configs
