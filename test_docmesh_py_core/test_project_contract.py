@@ -251,7 +251,7 @@ def test_runtime_plan_catalog_and_service_recipes_are_documented():
     config_doc = (PROJECT_ROOT / "docs" / "config.md").read_text(encoding="utf-8")
     examples = (PROJECT_ROOT / "docs" / "examples.md").read_text(encoding="utf-8")
 
-    assert "v0.2.0 기준 주요 기능" in readme
+    assert "v0.3.0 기준 주요 기능" in readme
     assert "RuntimePlan" in readme
     assert "ServiceDescriptor" in api_doc
     assert "SERVICE_CATALOG" in api_doc
