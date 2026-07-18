@@ -324,6 +324,13 @@ def test_requirements_and_api_docs_cover_current_runtime_error_contract():
     assert "RuntimePlan" in srs
 
 
+def test_srs_requires_service_connection_settings_to_come_from_environment_only():
+    srs = (PROJECT_ROOT / "docs" / "srs.md").read_text(encoding="utf-8")
+
+    assert "모든 서비스 연결 설정은 프로세스 환경변수에서 직접 읽어야 한다" in srs
+    assert "호출자가 제공한 환경값 mapping 또는 개별 인자로 연결 설정을 주입하면 안 된다" in srs
+
+
 def test_test_guide_inventory_contains_every_current_test_module():
     test_guide = (PROJECT_ROOT / "docs" / "test.md").read_text(encoding="utf-8")
     test_modules = sorted(
