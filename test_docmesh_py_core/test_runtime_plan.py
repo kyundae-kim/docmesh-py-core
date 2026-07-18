@@ -15,6 +15,7 @@ from docmesh_py_core import (
     InvalidRuntimePlanError,
     RuntimePlan,
     Service,
+    ServiceClientWrapper,
     ServiceDescriptor,
     ServiceHandle,
     ServiceNotInitializedError,
@@ -110,25 +111,24 @@ def test_runtime_plan_rejects_contradictory_declarations(kwargs, reason_code):
 
 
 @pytest.mark.asyncio
-async def test_assemble_service_runtime_accepts_plan_as_its_only_policy_input():
+async def test_assemble_service_runtime_accepts_plan_as_its_only_policy_input(mock_sqlite_engine):
     plan = RuntimePlan(services=(Service.SQLITE.required(),))
-    wrapper = Mock()
-    wrapper.check = Mock(return_value=None)
-    wrapper.close = Mock(return_value=None)
 
     runtime = await assemble_test_service_runtime(
         {"SQLITE_PATH": ":memory:"},
         plan=plan,
-        factory_overrides={Service.SQLITE: Mock(return_value=wrapper)},
     )
     assert runtime.selected_services == frozenset({Service.SQLITE})
     assert runtime.required_services == frozenset({Service.SQLITE})
+    sqlite = runtime.require(Service.SQLITE)
+    assert isinstance(sqlite, ServiceClientWrapper)
+    assert sqlite.unwrap() is mock_sqlite_engine
     await runtime.close()
+    mock_sqlite_engine.dispose.assert_called_once_with()
 
     assert tuple(inspect.signature(assemble_service_runtime).parameters) == (
         "plan",
         "engine_options",
-        "factory_overrides",
     )
 
 

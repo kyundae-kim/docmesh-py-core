@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock, Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -305,6 +306,26 @@ def keycloak_integration_token_is_configured() -> bool:
     if grant_type == "password":
         return bool(keycloak.token_username and keycloak.token_password)
     return bool(keycloak.client_secret)
+
+
+@pytest.fixture
+def mock_sqlite_engine(monkeypatch: pytest.MonkeyPatch):
+    """Provide a network-free SQLAlchemy engine boundary for assembly tests."""
+    from docmesh_py_core import service_factories
+
+    connection = Mock()
+    connection_context = MagicMock()
+    connection_context.__enter__.return_value = connection
+    engine = Mock()
+    engine.connect.return_value = connection_context
+    constructor = Mock(return_value=engine)
+    configure = Mock()
+    monkeypatch.setattr(service_factories, "create_engine", constructor)
+    monkeypatch.setattr(service_factories, "_configure_sqlite_engine", configure)
+    engine.test_connection = connection
+    engine.test_constructor = constructor
+    engine.test_configure = configure
+    return engine
 
 
 @pytest.fixture(autouse=True)

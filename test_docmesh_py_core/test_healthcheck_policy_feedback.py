@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from unittest.mock import Mock
-
 import pytest
 
 import docmesh_py_core as package_root
@@ -10,7 +8,6 @@ from docmesh_py_core import (
     InvalidRuntimePlanError,
     RuntimePlan,
     Service,
-    ServiceClientWrapper,
     StartupFailureMode,
 )
 from docmesh_py_core.settings import CommonConfig
@@ -32,9 +29,9 @@ def test_startup_failure_mode_is_exported_from_package_root():
 
 
 @pytest.mark.asyncio
-async def test_startup_healthcheck_retries_required_failure_until_success():
-    healthcheck = Mock(side_effect=[RuntimeError("not ready"), None])
-    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=healthcheck)
+async def test_startup_healthcheck_retries_required_failure_until_success(mock_sqlite_engine):
+    healthcheck = mock_sqlite_engine.test_connection.exec_driver_sql
+    healthcheck.side_effect = [RuntimeError("not ready"), None]
     plan = RuntimePlan(
         services=(Service.SQLITE.required(),),
         healthcheck=HealthcheckPolicy(on_startup=True, attempts=2, retry_delay_seconds=0),
@@ -43,19 +40,19 @@ async def test_startup_healthcheck_retries_required_failure_until_success():
     runtime = await assemble_test_service_runtime(
         {"SQLITE_PATH": ":memory:"},
         plan=plan,
-        factory_overrides={Service.SQLITE: Mock(return_value=wrapper)},
     )
 
     assert healthcheck.call_count == 2
     assert runtime.startup_healthcheck_result is not None
     assert runtime.startup_healthcheck_result.ok is True
     await runtime.close()
+    mock_sqlite_engine.dispose.assert_called_once_with()
 
 
 @pytest.mark.asyncio
-async def test_report_failure_mode_keeps_runtime_and_exposes_failed_startup_result():
-    healthcheck = Mock(side_effect=RuntimeError("not ready"))
-    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=healthcheck)
+async def test_report_failure_mode_keeps_runtime_and_exposes_failed_startup_result(mock_sqlite_engine):
+    healthcheck = mock_sqlite_engine.test_connection.exec_driver_sql
+    healthcheck.side_effect = RuntimeError("not ready")
     plan = RuntimePlan(
         services=(Service.SQLITE.required(),),
         healthcheck=HealthcheckPolicy(
@@ -67,7 +64,6 @@ async def test_report_failure_mode_keeps_runtime_and_exposes_failed_startup_resu
     runtime = await assemble_test_service_runtime(
         {"SQLITE_PATH": ":memory:"},
         plan=plan,
-        factory_overrides={Service.SQLITE: Mock(return_value=wrapper)},
     )
 
     assert runtime.startup_healthcheck_result is not None
@@ -76,6 +72,7 @@ async def test_report_failure_mode_keeps_runtime_and_exposes_failed_startup_resu
     assert error is not None
     assert error.endswith("not ready")
     await runtime.close()
+    mock_sqlite_engine.dispose.assert_called_once_with()
 
 
 def test_common_config_no_longer_exposes_ignored_healthcheck_switch():

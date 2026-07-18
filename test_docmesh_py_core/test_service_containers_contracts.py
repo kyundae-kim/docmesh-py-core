@@ -16,7 +16,6 @@ from docmesh_py_core.factories import (
     async_close_service_clients,
     close_service_clients,
 )
-from docmesh_py_core.runtime_plan import Service
 from test_docmesh_py_core.conftest import assemble_test_services as assemble_services
 from test_docmesh_py_core.conftest import load_test_service_configs
 
@@ -94,18 +93,15 @@ def test_service_container_protocol_exposes_minimal_consumer_runtime_contract():
         bundle.get_client("postgres")
 
 
-def test_service_bundle_context_manager_closes_clients():
-    wrapper = ServiceClientWrapper(client=Mock(), service_name="sqlite", healthcheck=Mock())
-
+def test_service_bundle_context_manager_closes_clients(mock_sqlite_engine):
     with assemble_services(
         {"SQLITE_PATH": ":memory:"},
         services={"sqlite"},
         required={"sqlite"},
-        factory_overrides={Service.SQLITE: Mock(return_value=wrapper)},
     ) as bundle:
-        assert bundle.clients["sqlite"] is wrapper
+        assert bundle.clients["sqlite"].unwrap() is mock_sqlite_engine
 
-    wrapper.client.close.assert_called_once_with()
+    mock_sqlite_engine.dispose.assert_called_once_with()
 
 
 @pytest.mark.asyncio

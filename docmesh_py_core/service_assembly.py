@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
-from typing import Any, TypeVar
+from collections.abc import Mapping
+from typing import Any
 
 
 from .config import (
@@ -12,25 +12,12 @@ from .function_logging import log_function_boundary
 from .health import HealthCheckError
 from .runtime_plan import HealthcheckPolicy, RuntimePlan, Service, StartupFailureMode
 from .service_catalog import SERVICE_CATALOG, ServiceDescriptor
-from .service_clients import HealthCheck, ServiceClientWrapper
+from .service_clients import ServiceClientWrapper
 from .service_containers import (
     ServiceBundle, ServiceCloseError, ServiceRuntime, async_close_service_clients,
     close_service_clients,
 )
 from .service_factories import create_postgres_client, create_sqlite_client
-
-
-ValueT = TypeVar("ValueT")
-
-
-def _normalize_service_mapping(
-    values: Mapping[Service | str, ValueT] | None,
-) -> dict[Service, ValueT]:
-    """Normalize service-keyed extension hooks at the public API boundary."""
-    return {
-        Service.parse(service): value
-        for service, value in (values or {}).items()
-    }
 
 
 def _create_service_client(
@@ -39,11 +26,8 @@ def _create_service_client(
     config: Any,
     *,
     engine_options: Mapping[str, Mapping[str, Any]],
-    factory_overrides: Mapping[Service, Callable[[Any], Any]],
 ) -> Any:
     """Create one selected client through the shared assembly path."""
-    if service in factory_overrides:
-        return factory_overrides[service](config)
     if service == Service.POSTGRES:
         return create_postgres_client(
             config,
@@ -62,7 +46,6 @@ async def assemble_service_runtime(
     *,
     plan: RuntimePlan,
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
-    factory_overrides: Mapping[Service | str, Callable[[Any], Any]] | None = None,
 ) -> ServiceRuntime:
     """Assemble selected clients according to a typed runtime plan."""
     service_names = {service.value for service in plan.selected_services}
@@ -79,7 +62,6 @@ async def assemble_service_runtime(
     )
     selected_services = frozenset(Service.parse(service) for service in selected_names)
     options = engine_options or {}
-    overrides = _normalize_service_mapping(factory_overrides)
     clients: dict[Service, Any] = {}
     try:
         for service, descriptor in SERVICE_CATALOG.items():
@@ -91,7 +73,6 @@ async def assemble_service_runtime(
                 descriptor,
                 config,
                 engine_options=options,
-                factory_overrides=overrides,
             )
             if client is not None:
                 clients[service] = client
@@ -147,9 +128,6 @@ def assemble_services(
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
-    factory_overrides: Mapping[Service | str, Callable[[Any], ServiceClientWrapper[Any] | None]] | None = None,
-    healthcheck_overrides: Mapping[Service | str, HealthCheck] | None = None,
-    lifecycle_hook: Callable[[str, ServiceClientWrapper[Any]], None] | None = None,
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
 ) -> ServiceBundle:
@@ -172,8 +150,6 @@ def assemble_services(
         )
         raise ConfigError(issue.reason, issues=(issue,))
     options = engine_options or {}
-    overrides = _normalize_service_mapping(factory_overrides)
-    healthchecks = _normalize_service_mapping(healthcheck_overrides)
     clients: dict[str, ServiceClientWrapper[Any]] = {}
     try:
         for service, descriptor in SERVICE_CATALOG.items():
@@ -186,14 +162,9 @@ def assemble_services(
                 descriptor,
                 config,
                 engine_options=options,
-                factory_overrides=overrides,
             )
             if client is not None:
-                if service in healthchecks:
-                    client.healthcheck = healthchecks[service]
                 clients[service_name] = client
-                if lifecycle_hook is not None:
-                    lifecycle_hook(service_name, client)
     except Exception as exc:
         try:
             close_service_clients(clients.values())
