@@ -81,7 +81,6 @@ class ServiceConfigs:
         return self._require('nats')
 
 
-@log_function_boundary()
 def _normalize_requested_services(services: set[str] | None) -> set[str]:
     if services is None:
         return set(SUPPORTED_SERVICES)
@@ -91,7 +90,6 @@ def _normalize_requested_services(services: set[str] | None) -> set[str]:
         raise ConfigError(str(exc)) from exc
 
 
-@log_function_boundary()
 def _rewrite_validation_message(settings_cls: type[SettingsT], exc: ValidationError) -> str:
     rewritten_lines: list[str] = []
     for error in exc.errors():
@@ -109,7 +107,6 @@ def _rewrite_validation_message(settings_cls: type[SettingsT], exc: ValidationEr
     return '\n'.join(dict.fromkeys(rewritten_lines))
 
 
-@log_function_boundary()
 def _validation_issues(settings_cls: type[SettingsT], exc: ValidationError) -> tuple[ConfigIssue, ...]:
     service = str(settings_cls.model_config.get('env_prefix', '')).rstrip('_').lower() or 'common'
     issues: list[ConfigIssue] = []
@@ -139,7 +136,6 @@ def _validation_issues(settings_cls: type[SettingsT], exc: ValidationError) -> t
     return tuple(issues)
 
 
-@log_function_boundary()
 def _load_runtime_settings(settings_cls: type[SettingsT]) -> SettingsT:
     try:
         return settings_cls()
@@ -147,7 +143,6 @@ def _load_runtime_settings(settings_cls: type[SettingsT]) -> SettingsT:
         raise ConfigError(_rewrite_validation_message(settings_cls, exc), issues=_validation_issues(settings_cls, exc)) from exc
 
 
-@log_function_boundary()
 def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[str, str]) -> bool:
     prefix = str(settings_cls.model_config.get('env_prefix', '')).upper()
     return any(str(key).upper().startswith(prefix) for key in env)

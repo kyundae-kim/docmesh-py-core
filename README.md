@@ -244,6 +244,12 @@ print(token.token_type, token.expires_in)
 print(user.sub, user.preferred_username)
 ```
 
+## 관측성 정책
+
+- 함수 경계 로그는 공개 lifecycle, 서비스 조립, 외부 I/O 진입점에 적용합니다.
+- 생성자, property, 설정 validator, private helper에는 경계 로그를 적용하지 않습니다.
+- 재시도·지연시간·실패 원인은 서비스별 structured event로 기록하고 민감정보를 마스킹합니다.
+
 ## 공개 API 개요
 
 대표 공개 타입/함수:

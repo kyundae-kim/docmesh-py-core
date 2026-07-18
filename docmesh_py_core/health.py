@@ -19,7 +19,6 @@ class ServiceHealthStatus:
     error: str | None = None
     error_type: str | None = None
 
-    @log_function_boundary()
     def to_dict(self) -> dict[str, str | bool | int | None]:
         return {'service': self.service, 'ok': self.ok, 'latency_ms': self.latency_ms, 'required': self.required, 'error': self.error, 'error_type': self.error_type}
 
@@ -28,13 +27,11 @@ class HealthCheckResult:
     ok: bool
     services: list[ServiceHealthStatus]
 
-    @log_function_boundary()
     def to_dict(self) -> dict[str, object]:
         return {'ok': self.ok, 'services': [status.to_dict() for status in self.services]}
 
 class HealthCheckError(StartupCheckError, RuntimeError):
 
-    @log_function_boundary()
     def __init__(self, status: ServiceHealthStatus, *, result: HealthCheckResult | None = None):
         self.result = result
         self.failures = tuple(
@@ -54,17 +51,26 @@ class HealthCheckError(StartupCheckError, RuntimeError):
 CheckFn = Callable[[], object]
 AsyncCheckFn = Callable[[], object | Awaitable[object]]
 
-@log_function_boundary()
+
+def _service_check_result(
+    service_name: str, *, required: bool, start: float,
+    timer: Callable[[], float], error: Exception | None = None,
+) -> tuple[ServiceHealthStatus, Exception | None]:
+    latency_ms = int(round((timer() - start) * 1000))
+    return ServiceHealthStatus(
+        service=service_name, ok=error is None, latency_ms=latency_ms, required=required,
+        error=mask_sensitive_value(str(error)) if error is not None else None,
+        error_type=exception_reason_code(error) if error is not None else None,
+    ), error
+
+
 def _run_service_check(service_name: str, check: CheckFn, *, required: bool, timer: Callable[[], float]) -> tuple[ServiceHealthStatus, Exception | None]:
     start = timer()
     try:
         check()
     except Exception as exc:
-        latency_ms = int(round((timer() - start) * 1000))
-        error = mask_sensitive_value(str(exc))
-        return (ServiceHealthStatus(service=service_name, ok=False, latency_ms=latency_ms, required=required, error=error, error_type=exception_reason_code(exc)), exc)
-    latency_ms = int(round((timer() - start) * 1000))
-    return (ServiceHealthStatus(service=service_name, ok=True, latency_ms=latency_ms, required=required), None)
+        return _service_check_result(service_name, required=required, start=start, timer=timer, error=exc)
+    return _service_check_result(service_name, required=required, start=start, timer=timer)
 
 @log_function_boundary()
 def check_all_services(service_checks: Mapping[str, CheckFn], *, required_services: Set[str] | None=None, timer: Callable[[], float]=time.perf_counter, parallel: bool=False) -> HealthCheckResult:
@@ -137,7 +143,6 @@ def _finalize_health_result(
     raise HealthCheckError(first_status, result=result)
 
 
-@log_function_boundary()
 async def _run_async_service_check(
     service_name: str,
     check: AsyncCheckFn,
@@ -162,13 +167,6 @@ async def _run_async_service_check(
         else:
             await asyncio.wait_for(invoke(), timeout=timeout_seconds)
     except Exception as exc:
-        latency_ms = int(round((timer() - start) * 1000))
-        return ServiceHealthStatus(
-            service=service_name, ok=False, latency_ms=latency_ms, required=required,
-            error=mask_sensitive_value(str(exc)), error_type=exception_reason_code(exc),
-        ), exc
-    latency_ms = int(round((timer() - start) * 1000))
-    return ServiceHealthStatus(
-        service=service_name, ok=True, latency_ms=latency_ms, required=required,
-    ), None
+        return _service_check_result(service_name, required=required, start=start, timer=timer, error=exc)
+    return _service_check_result(service_name, required=required, start=start, timer=timer)
 

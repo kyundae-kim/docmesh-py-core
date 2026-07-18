@@ -70,11 +70,9 @@ class ServiceBundle:
         finally:
             self._closed = True
 
-    @log_function_boundary()
     def __enter__(self) -> 'ServiceBundle':
         return self
 
-    @log_function_boundary()
     def __exit__(self, _exc_type, _exc, _traceback) -> None:
         self.close()
 
@@ -154,11 +152,9 @@ class ServiceRuntime:
         finally:
             self._closed = True
 
-    @log_function_boundary()
     async def __aenter__(self) -> 'ServiceRuntime':
         return self
 
-    @log_function_boundary()
     async def __aexit__(self, _exc_type, _exc, _traceback) -> None:
         await self.close()
 

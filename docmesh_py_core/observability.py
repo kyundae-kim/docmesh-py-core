@@ -21,7 +21,6 @@ def build_service_log_event(*, service: str, operation: str, outcome: str, host:
             event[key] = mask_sensitive_value(str(value)) or '***' if _looks_sensitive_key(key) else value
     return event
 
-@log_function_boundary()
 def _looks_sensitive_key(key: str) -> bool:
     lowered = key.lower()
     return any((token in lowered for token in ('password', 'secret', 'token', 'key')))

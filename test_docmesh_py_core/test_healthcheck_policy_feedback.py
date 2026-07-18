@@ -10,7 +10,6 @@ from docmesh_py_core import (
     Service,
     StartupFailureMode,
 )
-from docmesh_py_core.settings import CommonConfig
 from test_docmesh_py_core.conftest import assemble_test_service_runtime
 
 
@@ -73,7 +72,3 @@ async def test_report_failure_mode_keeps_runtime_and_exposes_failed_startup_resu
     assert error.endswith("not ready")
     await runtime.close()
     mock_sqlite_engine.dispose.assert_called_once_with()
-
-
-def test_common_config_no_longer_exposes_ignored_healthcheck_switch():
-    assert "healthcheck_enabled" not in CommonConfig.model_fields

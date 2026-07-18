@@ -7,7 +7,6 @@ from typing import Annotated, Any, Literal, TypeVar
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from .function_logging import log_function_boundary
 from .runtime_plan import Service
 
 
@@ -30,14 +29,12 @@ class DocmeshBaseSettings(BaseSettings):
         super().__init__()
 
     @classmethod
-    @log_function_boundary()
     def env_key(cls, field_name: str) -> str:
         prefix = cls.model_config.get('env_prefix', '')
         return f'{prefix}{field_name.upper()}'
 
     @field_validator('*', mode='before')
     @classmethod
-    @log_function_boundary()
     def strip_strings(cls, value: Any) -> Any:
         if isinstance(value, str):
             stripped = value.strip()
@@ -45,7 +42,6 @@ class DocmeshBaseSettings(BaseSettings):
         return value
 
     @classmethod
-    @log_function_boundary()
     def _parse_csv(cls, value: Any) -> list[str]:
         if value is None:
             return []
@@ -65,12 +61,10 @@ class CommonConfig(DocmeshBaseSettings):
 
     @field_validator('production_aliases', mode='before')
     @classmethod
-    @log_function_boundary()
     def parse_production_aliases(cls, value: Any) -> list[str]:
         return [alias.lower() for alias in cls._parse_csv(value)]
 
     @property
-    @log_function_boundary()
     def is_production(self) -> bool:
         if self.security_mode is not None:
             return self.security_mode == 'production'
@@ -115,13 +109,11 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
 
     @field_validator('client_redirect_uris', 'client_web_origins', 'realm_roles', 'client_roles', mode='before')
     @classmethod
-    @log_function_boundary()
     def parse_csv_fields(cls, value: Any) -> list[str]:
         return cls._parse_csv(value)
 
     @field_validator('token_grant_type')
     @classmethod
-    @log_function_boundary()
     def validate_token_grant_type(cls, value: str) -> str:
         allowed = {'client_credentials', 'password'}
         if value not in allowed:
@@ -129,14 +121,12 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
         return value
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_client_secret_requirements(self) -> 'KeycloakConfig':
         if not self.client_public and self.client_secret is None:
             raise ValueError('Missing required environment variable: KEYCLOAK_CLIENT_SECRET')
         return self
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_provisioning_auth_mode(self) -> 'KeycloakConfig':
         if self.provisioning_enabled:
             has_service_account = bool(self.admin_client_secret)
@@ -219,7 +209,6 @@ class LangfuseConfig(DocmeshBaseSettings):
     max_retries: int = Field(default=3, ge=0)
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_required_when_enabled(self) -> 'LangfuseConfig':
         if self.environment is None:
             self.environment = CommonConfig().env
@@ -246,12 +235,10 @@ class NatsConfig(DocmeshBaseSettings):
 
     @field_validator('servers', mode='before')
     @classmethod
-    @log_function_boundary()
     def parse_servers(cls, value: Any) -> list[str]:
         return cls._parse_csv(value)
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_auth_modes(self) -> 'NatsConfig':
         if not self.servers:
             raise ValueError('Missing required environment variable: NATS_SERVERS')

@@ -41,6 +41,22 @@ def _create_service_client(
     return descriptor.factory(config)
 
 
+def _populate_service_clients(
+    configs: Any, selected_services: frozenset[Service],
+    engine_options: Mapping[str, Mapping[str, Any]], clients: dict[Any, Any],
+    *, names_as_keys: bool = False,
+) -> None:
+    """Create selected clients while preserving partial state for rollback."""
+    for service, descriptor in SERVICE_CATALOG.items():
+        if service in selected_services:
+            client = _create_service_client(
+                service, descriptor, getattr(configs, service.value),
+                engine_options=engine_options,
+            )
+            if client is not None:
+                clients[service.value if names_as_keys else service] = client
+
+
 @log_function_boundary()
 async def assemble_service_runtime(
     *,
@@ -64,18 +80,7 @@ async def assemble_service_runtime(
     options = engine_options or {}
     clients: dict[Service, Any] = {}
     try:
-        for service, descriptor in SERVICE_CATALOG.items():
-            if service not in selected_services:
-                continue
-            config = getattr(configs, service.value)
-            client = _create_service_client(
-                service,
-                descriptor,
-                config,
-                engine_options=options,
-            )
-            if client is not None:
-                clients[service] = client
+        _populate_service_clients(configs, selected_services, options, clients)
     except Exception as exc:
         try:
             await async_close_service_clients(clients.values())
@@ -152,19 +157,9 @@ def assemble_services(
     options = engine_options or {}
     clients: dict[str, ServiceClientWrapper[Any]] = {}
     try:
-        for service, descriptor in SERVICE_CATALOG.items():
-            service_name = service.value
-            if service not in selected_services:
-                continue
-            config = getattr(configs, service_name)
-            client: ServiceClientWrapper[Any] | None = _create_service_client(
-                service,
-                descriptor,
-                config,
-                engine_options=options,
-            )
-            if client is not None:
-                clients[service_name] = client
+        _populate_service_clients(
+            configs, selected_services, options, clients, names_as_keys=True,
+        )
     except Exception as exc:
         try:
             close_service_clients(clients.values())

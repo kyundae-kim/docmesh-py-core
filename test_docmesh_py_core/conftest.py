@@ -264,6 +264,49 @@ def complete_service_env() -> dict[str, str]:
     }
 
 
+def service_env(
+    *services: str,
+    overrides: dict[str, str] | None = None,
+    remove: set[str] | tuple[str, ...] = (),
+) -> dict[str, str]:
+    """Return a fresh minimal environment mapping for selected services."""
+    prefixes = tuple(f"{service.upper()}_" for service in services)
+    env = {
+        key: value
+        for key, value in complete_service_env().items()
+        if key.startswith(prefixes)
+    }
+    env.update(overrides or {})
+    for key in remove:
+        env.pop(key, None)
+    return env
+
+
+def keycloak_env(
+    *,
+    overrides: dict[str, str] | None = None,
+    remove: set[str] | tuple[str, ...] = (),
+) -> dict[str, str]:
+    """Return a fresh Keycloak-only environment mapping."""
+    return service_env("keycloak", overrides=overrides, remove=remove)
+
+
+def token_response(
+    access_token: str = "access-token-value",
+    *,
+    status_code: int = 200,
+    **body_overrides: object,
+) -> dict[str, object]:
+    """Return a successful token endpoint response with optional body overrides."""
+    body = {
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": 300,
+    }
+    body.update(body_overrides)
+    return {"status_code": status_code, "json": body}
+
+
 @contextmanager
 def docmesh_env_context(env: dict[str, str]):
     with pytest.MonkeyPatch.context() as monkeypatch:

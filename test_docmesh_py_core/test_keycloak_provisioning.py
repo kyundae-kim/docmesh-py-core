@@ -6,40 +6,22 @@ import pytest
 
 from docmesh_py_core.config import KeycloakConfig
 from docmesh_py_core.keycloak import KeycloakProvisioner
-from test_docmesh_py_core.conftest import apply_docmesh_env
+from test_docmesh_py_core.conftest import build_settings, keycloak_env
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.keycloak]
 
 
-def build_keycloak_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return KeycloakConfig()
-
-
 def _config(*, dry_run: bool = False):
-    return build_keycloak_config(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
+    return build_settings(
+        KeycloakConfig,
+        keycloak_env(overrides={
             "KEYCLOAK_PROVISIONING_ENABLED": "true",
             "KEYCLOAK_PROVISIONING_DRY_RUN": "true" if dry_run else "false",
             "KEYCLOAK_ADMIN_CLIENT_SECRET": "admin-secret",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_HOST": "https://langfuse.example.com",
-            "LANGFUSE_PUBLIC_KEY": "public-key",
-            "LANGFUSE_SECRET_KEY": "secret-key",
-            "NATS_SERVERS": "nats://n1:4222",
             "KEYCLOAK_REALM_ROLES": "reader,writer",
             "KEYCLOAK_CLIENT_ROLES": "admin",
-        }
+        }),
     )
 
 

@@ -69,36 +69,12 @@ def diagnose_services(
 
     required_services = _normalize_requested_services(required or set())
     alternative_groups = tuple(_normalize_requested_services(group) for group in one_of)
-    for service in sorted(required_services.difference(selected_services)):
-        issues.append(ConfigIssue(
-            service=service,
-            env_key=None,
-            reason=f'Required service is not configured: {service}',
-            error_type='missing_required_service',
-            remediation=f'Configure the {service} service',
-        ))
-    for group in alternative_groups:
-        if not group:
-            raise ConfigError('Service alternative group cannot be empty')
-        configured = selected_services.intersection(group)
-        if not configured:
-            names = ', '.join(sorted(group))
-            issues.append(ConfigIssue(
-                service='services',
-                env_key=None,
-                reason=f'At least one service must be configured: {names}',
-                error_type='missing_service_alternative',
-                remediation=f'Configure one of: {names}',
-            ))
-        elif selection_mode == 'strict' and len(configured) > 1:
-            names = ', '.join(sorted(configured))
-            issues.append(ConfigIssue(
-                service='services',
-                env_key=None,
-                reason=f'Ambiguous service alternative configuration: {names}',
-                error_type='ambiguous_service_alternative',
-                remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
-            ))
+    issues.extend(_requirement_issues(
+        selected_services,
+        required_services,
+        alternative_groups,
+        reject_ambiguous=selection_mode == 'strict',
+    ))
     common = _load_runtime_settings(CommonConfig)
     if common.is_production:
         issues.extend(_production_placeholder_issues(env, selected_services))
@@ -163,6 +139,49 @@ def _production_placeholder_issues(
     return tuple(issues)
 
 
+def _requirement_issues(
+    configured: set[str] | frozenset[str],
+    required: set[str],
+    alternative_groups: tuple[set[str], ...],
+    *,
+    reject_ambiguous: bool = False,
+) -> tuple[ConfigIssue, ...]:
+    """Return deterministic required-service and alternative-group issues."""
+    issues = [
+        ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Required service is not configured: {service}',
+            error_type='missing_required_service',
+            remediation=f'Configure the {service} service',
+        )
+        for service in sorted(required.difference(configured))
+    ]
+    for group in alternative_groups:
+        if not group:
+            raise ConfigError('Service alternative group cannot be empty')
+        selected = configured.intersection(group)
+        if not selected:
+            names = ', '.join(sorted(group))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'At least one service must be configured: {names}',
+                error_type='missing_service_alternative',
+                remediation=f'Configure one of: {names}',
+            ))
+        elif reject_ambiguous and len(selected) > 1:
+            names = ', '.join(sorted(selected))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'Ambiguous service alternative configuration: {names}',
+                error_type='ambiguous_service_alternative',
+                remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
+            ))
+    return tuple(issues)
+
+
 def validate_service_requirements(
     configs: ServiceConfigs,
     *,
@@ -176,29 +195,9 @@ def validate_service_requirements(
         service for service in SUPPORTED_SERVICES
         if getattr(configs, service) is not None
     )
-    issues: list[ConfigIssue] = []
-    for service in sorted(required_services.difference(configured)):
-        issues.append(ConfigIssue(
-            service=service,
-            env_key=None,
-            reason=f'Required service is not configured: {service}',
-            error_type='missing_required_service',
-            remediation=f'Configure the {service} service',
-        ))
-    for group in alternative_groups:
-        if not group:
-            raise ConfigError('Service alternative group cannot be empty')
-        if configured.isdisjoint(group):
-            names = ', '.join(sorted(group))
-            issues.append(ConfigIssue(
-                service='services',
-                env_key=None,
-                reason=f'At least one service must be configured: {names}',
-                error_type='missing_service_alternative',
-                remediation=f'Configure one of: {names}',
-            ))
+    issues = _requirement_issues(configured, required_services, alternative_groups)
     if issues:
-        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=tuple(issues))
+        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=issues)
     return configured
 
 

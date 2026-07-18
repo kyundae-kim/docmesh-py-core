@@ -4,47 +4,28 @@ from unittest.mock import Mock
 
 import pytest
 
-from docmesh_py_core.config import load_service_configs as _runtime_load_service_configs
+
 from docmesh_py_core.keycloak import (
     KeycloakAuthService,
     KeycloakTokenAuthenticationError,
     KeycloakTokenTemporaryError,
 )
 from docmesh_py_core.security import mask_sensitive_value
-from test_docmesh_py_core.conftest import apply_docmesh_env
+from test_docmesh_py_core.conftest import keycloak_env, load_test_service_configs
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.security, pytest.mark.keycloak]
 
 
-def load_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_service_configs(services=services)
-
-
 def _settings() -> object:
-    return load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
+    return load_test_service_configs(
+        keycloak_env(overrides={
             "KEYCLOAK_TOKEN_GRANT_TYPE": "client_credentials",
             "KEYCLOAK_PROVISIONING_ENABLED": "true",
             "KEYCLOAK_ADMIN_CLIENT_SECRET": "admin-secret",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_HOST": "https://langfuse.example.com",
-            "LANGFUSE_PUBLIC_KEY": "public-key",
-            "LANGFUSE_SECRET_KEY": "secret-key",
-            "NATS_SERVERS": "nats://n1:4222",
             "KEYCLOAK_REALM_ROLES": "reader,writer",
             "KEYCLOAK_CLIENT_ROLES": "admin",
-        },
+        }),
         services={"keycloak"},
     )
 

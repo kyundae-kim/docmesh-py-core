@@ -152,7 +152,6 @@ def create_nats_client(config: NatsConfig) -> NatsConnectionBuilder:
     )
 
 
-@log_function_boundary()
 def _merge_engine_options(defaults: Mapping[str, Any], overrides: Mapping[str, Any] | None) -> dict[str, Any]:
     merged = dict(defaults)
     if not overrides:
@@ -166,7 +165,6 @@ def _merge_engine_options(defaults: Mapping[str, Any], overrides: Mapping[str, A
     return merged
 
 
-@log_function_boundary()
 def _postgres_url(config: PostgresConfig) -> str | URL:
     return URL.create(
         'postgresql+psycopg',
@@ -178,7 +176,6 @@ def _postgres_url(config: PostgresConfig) -> str | URL:
     )
 
 
-@log_function_boundary()
 def _sqlite_url(config: SqliteConfig) -> str:
     if config.path == ':memory:':
         return 'sqlite:///:memory:'
@@ -189,11 +186,9 @@ def _sqlite_url(config: SqliteConfig) -> str:
     return f'sqlite:///{database_path.as_posix()}'
 
 
-@log_function_boundary()
 def _configure_sqlite_engine(client: Any, config: SqliteConfig) -> None:
 
     @event.listens_for(client, 'connect')
-    @log_function_boundary()
     def _apply_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
         cursor = dbapi_connection.cursor()
         try:
@@ -204,7 +199,6 @@ def _configure_sqlite_engine(client: Any, config: SqliteConfig) -> None:
             cursor.close()
 
 
-@log_function_boundary()
 def _check_postgres(client: Any) -> Any:
     with client.connect() as connection:
         return connection.exec_driver_sql('SELECT 1')

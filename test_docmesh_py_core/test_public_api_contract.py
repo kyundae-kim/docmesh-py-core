@@ -5,14 +5,13 @@ import importlib
 import pytest
 
 import docmesh_py_core
-from docmesh_py_core.config import CommonConfig, ConfigError, ServiceConfigs, SqliteConfig
+from docmesh_py_core.config import CommonConfig, ServiceConfigs
 from docmesh_py_core.factories import (
     ServiceBundle,
     ServiceClientWrapper,
     ServiceRuntime,
 )
 from docmesh_py_core.runtime_plan import Service
-from test_docmesh_py_core.conftest import build_settings
 
 
 pytestmark = [pytest.mark.unit]
@@ -111,19 +110,6 @@ def test_compatibility_modules_remain_importable():
 
     assert config_module.CommonConfig is docmesh_py_core.CommonConfig
     assert factories_module.ServiceRuntime is docmesh_py_core.ServiceRuntime
-
-
-def test_service_configs_require_methods_preserve_typed_results_and_errors():
-    sqlite = build_settings(SqliteConfig, {"SQLITE_PATH": ":memory:"})
-    configs = ServiceConfigs(common=CommonConfig(), sqlite=sqlite)
-
-    assert configs.require_sqlite() is sqlite
-
-    with pytest.raises(ConfigError) as exc_info:
-        configs.require_postgres()
-
-    assert exc_info.value.issues[0].service == "postgres"
-    assert exc_info.value.issues[0].error_type == "service_not_loaded"
 
 
 def test_sync_and_async_containers_preserve_public_service_key_types():

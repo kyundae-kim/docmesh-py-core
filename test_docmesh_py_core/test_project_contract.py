@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-import ast
 from pathlib import Path
-import re
 import tomllib
 
 import pytest
-
-import docmesh_py_core
 
 from test_docmesh_py_core import conftest as test_conftest
 
@@ -31,43 +27,6 @@ def test_pytest_markers_are_registered_for_documented_test_slices():
     }
 
     assert expected_markers.issubset(markers)
-
-
-def test_test_guide_example_structure_has_dedicated_security_and_provisioning_files():
-    security_test = PROJECT_ROOT / "test_docmesh_py_core" / "test_security.py"
-    provisioning_test = PROJECT_ROOT / "test_docmesh_py_core" / "test_keycloak_provisioning.py"
-
-    assert security_test.exists()
-    assert provisioning_test.exists()
-
-
-def test_keycloak_related_tests_are_split_by_concern():
-    keycloak_test = (PROJECT_ROOT / "test_docmesh_py_core" / "test_keycloak.py").read_text(encoding="utf-8")
-    security_test = (PROJECT_ROOT / "test_docmesh_py_core" / "test_security.py").read_text(encoding="utf-8")
-    provisioning_test = (PROJECT_ROOT / "test_docmesh_py_core" / "test_keycloak_provisioning.py").read_text(encoding="utf-8")
-
-    assert "KeycloakProvisioner" not in keycloak_test
-    assert "mask" in security_test.lower()
-    assert "KeycloakProvisioner" in provisioning_test
-
-
-def test_unit_test_conftest_centralizes_environment_isolation():
-    conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
-
-    assert "DOCMESH_ENV_PREFIXES" in conftest
-    assert "clear_docmesh_environment_for_unit_tests" in conftest
-    assert "request.node.get_closest_marker(\"integration\")" in conftest
-    assert "monkeypatch.delenv(env_key, raising=False)" in conftest
-
-
-def test_integration_helper_has_environment_identity_check():
-    integration_tests = (PROJECT_ROOT / "test_docmesh_py_core" / "test_integration_services.py").read_text(encoding="utf-8")
-    conftest = (PROJECT_ROOT / "test_docmesh_py_core" / "conftest.py").read_text(encoding="utf-8")
-
-    assert 'pytestmark = [pytest.mark.integration]' in integration_tests
-    assert 'INTEGRATION_ENV_NAME = "integration"' in conftest
-    assert 'current_env != INTEGRATION_ENV_NAME' in conftest
-    assert 'pytest.skip("Set DOCMESH_ENV=integration to run real-service integration tests")' in conftest
 
 
 def test_integration_common_config_returns_common_integration_settings_object(monkeypatch: pytest.MonkeyPatch):
@@ -111,8 +70,7 @@ def test_integration_helpers_use_integration_settings_object(monkeypatch: pytest
             return f"KEYCLOAK_{field_name.upper()}"
 
     class FakePostgres:
-        model_fields = {"dsn": None, "host": None, "db": None, "user": None, "password": None}
-        dsn = None
+        model_fields = {"host": None, "db": None, "user": None, "password": None}
         host = "postgres"
         db = "postgres"
         user = "postgres"

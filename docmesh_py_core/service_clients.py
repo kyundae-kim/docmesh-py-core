@@ -80,7 +80,6 @@ class OllamaRuntimeDefaults:
 class ServiceClientError(ServiceUnavailableError, RuntimeError):
     """Structured, secret-safe failure raised by a service client operation."""
 
-    @log_function_boundary()
     def __init__(self, *, service: str, operation: str, error_type: str, error: str):
         super().__init__(
             f'{service} {operation} failed ({error_type}): {error}',
@@ -138,7 +137,6 @@ class ServiceClientWrapper(Generic[ClientT]):
             return close_method()
         return None
 
-    @log_function_boundary()
     def __getattr__(self, name: str) -> Any:
         return getattr(self.client, name)
 
@@ -205,7 +203,6 @@ class NatsConnectionBuilder:
         return None
 
 
-@log_function_boundary()
 async def _close_async_client(client: Any) -> None:
     drain_method = getattr(client, 'drain', None)
     if callable(drain_method):
