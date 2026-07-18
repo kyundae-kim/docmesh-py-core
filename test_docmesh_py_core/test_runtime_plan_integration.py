@@ -6,9 +6,10 @@ from docmesh_py_core import (
     HealthcheckPolicy,
     RuntimePlan,
     Service,
+    assemble_service_runtime,
 )
 from test_docmesh_py_core.conftest import (
-    assemble_test_service_runtime as assemble_service_runtime,
+    docmesh_env_context,
     integration_service_env,
     integration_service_is_configured,
     require_integration_environment,
@@ -42,10 +43,7 @@ async def test_runtime_plan_assembles_and_checks_real_service(service: Service):
         ),
     )
 
-    async with await assemble_service_runtime(
-        integration_service_env(service.value),
-        plan=plan,
-    ) as runtime:
+    async with await assemble_service_runtime(plan=plan) as runtime:
         result = await runtime.check(timeout_seconds=10, overall_timeout_seconds=20)
 
         assert runtime.selected_services == frozenset({service})
@@ -76,7 +74,7 @@ async def test_runtime_plan_checks_sync_and_async_services_in_parallel():
         ),
     )
 
-    async with await assemble_service_runtime(env, plan=plan) as runtime:
+    async with await assemble_service_runtime(plan=plan) as runtime:
         result = await runtime.check(
             parallel=True,
             timeout_seconds=10,
