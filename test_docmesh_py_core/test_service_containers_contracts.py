@@ -12,11 +12,12 @@ from docmesh_py_core.factories import (
     ServiceCloseError,
     ServiceContainerProtocol,
     ServiceRuntime,
-    assemble_services,
+
     async_close_service_clients,
     close_service_clients,
 )
 from docmesh_py_core.runtime_plan import Service
+from test_docmesh_py_core.conftest import assemble_test_services as assemble_services
 from test_docmesh_py_core.conftest import load_test_service_configs
 
 

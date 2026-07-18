@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import os
 import warnings
 from typing import Literal
 
@@ -8,7 +9,7 @@ from .config_errors import (
     ConfigError, ConfigIssue, EnvironmentDiagnosis, ServiceConfigurationDiagnosis,
 )
 from .config_loading import (
-    ServiceConfigs, _load_settings, _normalize_requested_services, _service_is_present,
+    ServiceConfigs, _load_runtime_settings, _normalize_requested_services, _service_is_present,
 )
 from .function_logging import log_function_boundary
 from .runtime_plan import RuntimePlan, Service
@@ -17,7 +18,6 @@ from .settings import CommonConfig, MinioConfig, SERVICE_CONFIG_TYPES, SUPPORTED
 
 @log_function_boundary()
 def diagnose_services(
-    env: Mapping[str, str],
     *,
     plan: RuntimePlan | None = None,
     services: set[str] | None = None,
@@ -25,7 +25,8 @@ def diagnose_services(
     one_of: tuple[set[str], ...] = (),
     selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
 ) -> EnvironmentDiagnosis:
-    """Diagnose configuration; legacy selection arguments are deprecated."""
+    """Diagnose process-environment configuration; legacy selection arguments are deprecated."""
+    env = os.environ
     if selection_mode not in {'auto', 'explicit', 'strict'}:
         raise ConfigError(f'Unsupported selection mode: {selection_mode}')
 
@@ -62,7 +63,7 @@ def diagnose_services(
             diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='absent')
             continue
         try:
-            _load_settings(settings_cls, env)
+            _load_runtime_settings(settings_cls)
         except ConfigError as exc:
             state: Literal['partial', 'invalid'] = (
                 'partial'
@@ -111,7 +112,7 @@ def diagnose_services(
                 error_type='ambiguous_service_alternative',
                 remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
             ))
-    common = _load_settings(CommonConfig, env)
+    common = _load_runtime_settings(CommonConfig)
     if common.is_production:
         issues.extend(_production_placeholder_issues(env, selected_services))
 

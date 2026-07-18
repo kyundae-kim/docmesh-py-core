@@ -23,6 +23,13 @@ class DocmeshBaseSettings(BaseSettings):
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False)
 
+    def __init__(self, **values: Any) -> None:
+        if values:
+            raise TypeError(
+                'Service settings must be loaded directly from the process environment'
+            )
+        super().__init__()
+
     @classmethod
     @log_function_boundary()
     def env_key(cls, field_name: str) -> str:

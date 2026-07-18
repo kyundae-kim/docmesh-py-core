@@ -57,7 +57,6 @@ def _create_service_client(
 
 @log_function_boundary()
 async def assemble_service_runtime(
-    env: Mapping[str, str],
     *,
     plan: RuntimePlan | None = None,
     services: set[str] | None = None,
@@ -109,7 +108,7 @@ async def assemble_service_runtime(
         {service.value for service in group}
         for group in resolved_plan.alternative_groups
     )
-    configs = load_available_service_configs(env, services=service_names)
+    configs = load_available_service_configs(services=service_names)
     selected_names = validate_service_requirements(
         configs,
         required=required_names,
@@ -160,7 +159,6 @@ async def assemble_service_runtime(
 
 @log_function_boundary()
 def assemble_services(
-    env: Mapping[str, str],
     *,
     services: set[str] | None = None,
     required: set[str] | None = None,
@@ -173,7 +171,7 @@ def assemble_services(
     parallel_healthchecks: bool = False,
 ) -> ServiceBundle:
     """Assemble synchronous services and own their health and shutdown lifecycle."""
-    configs = load_available_service_configs(env, services=services)
+    configs = load_available_service_configs(services=services)
     selected_names = validate_service_requirements(configs, required=required, one_of=one_of)
     selected_services = frozenset(Service.parse(service) for service in selected_names)
     unsupported = [

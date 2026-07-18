@@ -8,10 +8,12 @@ from docmesh_py_core.config import (
     ConfigError,
     ConfigIssue,
     ServiceConfigs,
-    load_available_service_configs,
-    load_service_configs as _runtime_load_service_configs,
 )
-from test_docmesh_py_core.conftest import load_test_service_configs as load_service_configs
+from test_docmesh_py_core.conftest import (
+    load_test_available_service_configs as load_available_service_configs,
+    load_test_service_configs as load_service_configs,
+    load_test_service_configs as _runtime_load_service_configs,
+)
 
 
 pytestmark = [pytest.mark.unit]
@@ -28,26 +30,15 @@ def test_load_service_configs_logs_resolved_security_mode(caplog: pytest.LogCapt
     assert record.security_mode == "production"
 
 
-def test_load_service_configs_reads_only_the_supplied_mapping(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("SQLITE_PATH", "/ambient/should-not-be-used.db")
+def test_load_service_configs_reads_process_environment(monkeypatch: pytest.MonkeyPatch):
+    from docmesh_py_core.config import load_service_configs as runtime_load_service_configs
 
-    settings = _runtime_load_service_configs(
-        {"SQLITE_PATH": ":memory:"},
-        services={"sqlite"},
-    )
+    monkeypatch.setenv("SQLITE_PATH", ":memory:")
+
+    settings = runtime_load_service_configs(services={"sqlite"})
 
     assert settings.sqlite is not None
     assert settings.sqlite.path == ":memory:"
-
-
-def test_load_service_configs_mapping_does_not_mutate_process_environment(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("SQLITE_PATH", "/ambient/original.db")
-
-    _runtime_load_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
-
-    import os
-
-    assert os.environ["SQLITE_PATH"] == "/ambient/original.db"
 
 
 def test_load_available_service_configs_returns_none_for_absent_services():
@@ -85,12 +76,12 @@ def test_load_available_service_configs_rejects_partial_service_configuration():
     assert exc_info.value.errors == exc_info.value.issues
 
 
-def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypatch: pytest.MonkeyPatch):
+def test_loader_uses_process_common_config_for_langfuse_default(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DOCMESH_ENV", "ambient")
 
     settings = _runtime_load_service_configs(
         {
-            "DOCMESH_ENV": "mapping",
+            "DOCMESH_ENV": "process",
             "LANGFUSE_HOST": "https://langfuse.example.com",
             "LANGFUSE_PUBLIC_KEY": "public",
             "LANGFUSE_SECRET_KEY": "secret",
@@ -99,7 +90,7 @@ def test_mapping_loader_uses_mapping_common_config_for_langfuse_default(monkeypa
     )
 
     assert settings.langfuse is not None
-    assert settings.langfuse.environment == "mapping"
+    assert settings.langfuse.environment == "process"
 
 
 def test_service_configs_require_accessors_return_non_optional_configs():

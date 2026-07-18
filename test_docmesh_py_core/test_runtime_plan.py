@@ -24,7 +24,11 @@ from docmesh_py_core import (
     diagnose_services,
 )
 from docmesh_py_core.factories import ServiceRuntime
-from docmesh_py_core.config import load_service_configs
+from test_docmesh_py_core.conftest import (
+    assemble_test_service_runtime,
+    diagnose_test_services,
+    load_test_service_configs,
+)
 
 
 def test_service_catalog_is_immutable_and_describes_every_supported_service():
@@ -111,7 +115,7 @@ async def test_assemble_service_runtime_accepts_plan_and_rejects_mixed_legacy_ar
     wrapper.check = Mock(return_value=None)
     wrapper.close = Mock(return_value=None)
 
-    runtime = await assemble_service_runtime(
+    runtime = await assemble_test_service_runtime(
         {"SQLITE_PATH": ":memory:"},
         plan=plan,
         factory_overrides={Service.SQLITE: Mock(return_value=wrapper)},
@@ -121,7 +125,7 @@ async def test_assemble_service_runtime_accepts_plan_and_rejects_mixed_legacy_ar
     await runtime.close()
 
     with pytest.raises(InvalidRuntimePlanError) as exc_info:
-        await assemble_service_runtime(
+        await assemble_test_service_runtime(
             {"SQLITE_PATH": ":memory:"},
             plan=plan,
             services={"sqlite"},
@@ -139,7 +143,7 @@ async def test_assemble_service_runtime_warns_for_legacy_runtime_arguments():
         DeprecationWarning,
         match=r"Legacy assemble_service_runtime\(\) arguments are deprecated.*RuntimePlan",
     ):
-        runtime = await assemble_service_runtime(
+        runtime = await assemble_test_service_runtime(
             {"SQLITE_PATH": ":memory:"},
             services={"sqlite"},
             required={"sqlite"},
@@ -154,7 +158,7 @@ def test_diagnose_services_warns_for_legacy_runtime_arguments():
         DeprecationWarning,
         match=r"Legacy diagnose_services\(\) arguments are deprecated.*RuntimePlan",
     ):
-        diagnosis = diagnose_services(
+        diagnosis = diagnose_test_services(
             {"SQLITE_PATH": ":memory:"},
             services={"sqlite"},
             required={"sqlite"},
@@ -164,7 +168,7 @@ def test_diagnose_services_warns_for_legacy_runtime_arguments():
 
 
 def test_runtime_typed_get_and_require_distinguish_selection_from_initialization():
-    settings = load_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
+    settings = load_test_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
     runtime = ServiceRuntime(
         configs=settings,
         clients={},
@@ -185,7 +189,7 @@ def test_runtime_typed_get_and_require_distinguish_selection_from_initialization
 
 def test_diagnose_services_accepts_plan_and_rejects_production_placeholders_without_leaking_values():
     plan = RuntimePlan(services=(Service.MINIO.required(),))
-    diagnosis = diagnose_services(
+    diagnosis = diagnose_test_services(
         {
             "DOCMESH_ENV": "production",
             "MINIO_ENDPOINT": "minio.example.com:9000",

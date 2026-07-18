@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import partial
+import inspect
 
 import pytest
 from pydantic import ValidationError
@@ -15,11 +16,20 @@ from docmesh_py_core.config import (
     NatsConfig,
     PostgresConfig,
     SqliteConfig,
-    load_service_configs as _runtime_load_service_configs,
+)
+from docmesh_py_core.config_diagnostics import diagnose_services as runtime_diagnose_services
+from docmesh_py_core.config_loading import (
+    load_available_service_configs as runtime_load_available_service_configs,
+    load_service_configs as runtime_load_service_configs,
+)
+from docmesh_py_core.service_assembly import (
+    assemble_service_runtime as runtime_assemble_service_runtime,
+    assemble_services as runtime_assemble_services,
 )
 from test_docmesh_py_core.conftest import (
     build_settings,
     load_test_service_configs as load_service_configs,
+    load_test_service_configs as _runtime_load_service_configs,
 )
 
 
@@ -29,6 +39,27 @@ build_postgres_config = partial(build_settings, PostgresConfig)
 build_keycloak_config = partial(build_settings, KeycloakConfig)
 build_keycloak_discovery_config = partial(build_settings, KeycloakDiscoveryConfig)
 build_langfuse_config = partial(build_settings, LangfuseConfig)
+
+
+@pytest.mark.parametrize(
+    "loader",
+    (
+        runtime_load_service_configs,
+        runtime_load_available_service_configs,
+        runtime_diagnose_services,
+        runtime_assemble_services,
+        runtime_assemble_service_runtime,
+    ),
+)
+def test_connection_configuration_apis_do_not_accept_environment_mappings(loader):
+    assert "env" not in inspect.signature(loader).parameters
+
+
+def test_settings_models_reject_individual_connection_arguments(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SQLITE_PATH", ":memory:")
+
+    with pytest.raises(TypeError, match="process environment"):
+        SqliteConfig(path="caller-supplied.db")
 
 
 def test_common_config_defaults():
@@ -76,13 +107,6 @@ def test_common_config_accepts_documented_boolean_environment_spellings(raw: str
     )
 
     assert settings.common.healthcheck_enabled is expected
-
-
-@pytest.mark.parametrize("raw", [0, 0.0, b"false"])
-def test_direct_boolean_fields_preserve_pydantic_coercion(raw: object):
-    config = CommonConfig.model_validate({"healthcheck_enabled": raw})
-
-    assert config.healthcheck_enabled is False
 
 
 def test_postgres_config_raises_when_required_env_is_missing():

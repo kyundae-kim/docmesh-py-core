@@ -25,6 +25,14 @@ from docmesh_py_core.config import (
     SqliteConfig,
     load_service_configs as _runtime_load_service_configs,
 )
+from docmesh_py_core.config_diagnostics import diagnose_services as _runtime_diagnose_services
+from docmesh_py_core.config_loading import (
+    load_available_service_configs as _runtime_load_available_service_configs,
+)
+from docmesh_py_core.service_assembly import (
+    assemble_service_runtime as _runtime_assemble_service_runtime,
+    assemble_services as _runtime_assemble_services,
+)
 from pydantic_settings import SettingsConfigDict
 
 INTEGRATION_ENV_NAME = "integration"
@@ -202,6 +210,34 @@ def load_test_service_configs(
     with pytest.MonkeyPatch.context() as monkeypatch:
         apply_docmesh_env(monkeypatch, env or {})
         return _runtime_load_service_configs(services=services)
+
+
+def load_test_available_service_configs(
+    env: dict[str, str] | None = None,
+    *,
+    services: set[str] | None = None,
+):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env or {})
+        return _runtime_load_available_service_configs(services=services)
+
+
+def diagnose_test_services(env: dict[str, str], **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env)
+        return _runtime_diagnose_services(**kwargs)
+
+
+def assemble_test_services(env: dict[str, str], **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env)
+        return _runtime_assemble_services(**kwargs)
+
+
+async def assemble_test_service_runtime(env: dict[str, str], **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env)
+        return await _runtime_assemble_service_runtime(**kwargs)
 
 
 def complete_service_env() -> dict[str, str]:

@@ -12,6 +12,7 @@ from docmesh_py_core.factories import (
     ServiceRuntime,
 )
 from docmesh_py_core.runtime_plan import Service
+from test_docmesh_py_core.conftest import build_settings
 
 
 pytestmark = [pytest.mark.unit]
@@ -118,7 +119,7 @@ def test_package_root_public_api_is_stable():
 
 
 def test_service_configs_require_methods_preserve_typed_results_and_errors():
-    sqlite = SqliteConfig(path=":memory:")
+    sqlite = build_settings(SqliteConfig, {"SQLITE_PATH": ":memory:"})
     configs = ServiceConfigs(common=CommonConfig(), sqlite=sqlite)
 
     assert configs.require_sqlite() is sqlite

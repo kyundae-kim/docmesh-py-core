@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import logging
+import os
 import re
 from typing import Any
 
@@ -147,25 +148,6 @@ def _load_runtime_settings(settings_cls: type[SettingsT]) -> SettingsT:
 
 
 @log_function_boundary()
-def _load_mapping_settings(settings_cls: type[SettingsT], env: Mapping[str, str]) -> SettingsT:
-    normalized_env = {str(key).upper(): value for key, value in env.items()}
-    values = {
-        field_name: normalized_env[settings_cls.env_key(field_name).upper()]
-        for field_name in settings_cls.model_fields
-        if settings_cls.env_key(field_name).upper() in normalized_env
-    }
-    try:
-        return settings_cls(_env_prefix='__DOCMESH_MAPPING_DISABLED__', **values)
-    except ValidationError as exc:
-        raise ConfigError(_rewrite_validation_message(settings_cls, exc), issues=_validation_issues(settings_cls, exc)) from exc
-
-
-@log_function_boundary()
-def _load_settings(settings_cls: type[SettingsT], env: Mapping[str, str] | None) -> SettingsT:
-    return _load_runtime_settings(settings_cls) if env is None else _load_mapping_settings(settings_cls, env)
-
-
-@log_function_boundary()
 def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[str, str]) -> bool:
     prefix = str(settings_cls.model_config.get('env_prefix', '')).upper()
     return any(str(key).upper().startswith(prefix) for key in env)
@@ -181,9 +163,9 @@ def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig 
 
 
 @log_function_boundary()
-def load_service_configs(env: Mapping[str, str] | None=None, *, services: set[str] | None=None) -> ServiceConfigs:
-    """Load selected configs from a mapping or the process environment."""
-    common = _load_settings(CommonConfig, env)
+def load_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
+    """Load selected configs directly from the process environment."""
+    common = _load_runtime_settings(CommonConfig)
     logger.info(
         'runtime_security_mode',
         extra={
@@ -192,23 +174,18 @@ def load_service_configs(env: Mapping[str, str] | None=None, *, services: set[st
         },
     )
     selected_services = _normalize_requested_services(services)
-    langfuse = None
-    if 'langfuse' in selected_services:
-        langfuse_env = env
-        if env is not None and not any(str(key).upper() == 'LANGFUSE_ENVIRONMENT' for key in env):
-            langfuse_env = {**env, 'LANGFUSE_ENVIRONMENT': common.env}
-        langfuse = _load_settings(LangfuseConfig, langfuse_env)
-    service_configs = ServiceConfigs(common=common, keycloak=(_load_settings(KeycloakConfig, env) if 'keycloak' in selected_services else None), postgres=(_load_settings(PostgresConfig, env) if 'postgres' in selected_services else None), sqlite=(_load_settings(SqliteConfig, env) if 'sqlite' in selected_services else None), minio=(_load_settings(MinioConfig, env) if 'minio' in selected_services else None), milvus=(_load_settings(MilvusConfig, env) if 'milvus' in selected_services else None), ollama=(_load_settings(OllamaConfig, env) if 'ollama' in selected_services else None), langfuse=langfuse, nats=(_load_settings(NatsConfig, env) if 'nats' in selected_services else None))
+    service_configs = ServiceConfigs(common=common, keycloak=(_load_runtime_settings(KeycloakConfig) if 'keycloak' in selected_services else None), postgres=(_load_runtime_settings(PostgresConfig) if 'postgres' in selected_services else None), sqlite=(_load_runtime_settings(SqliteConfig) if 'sqlite' in selected_services else None), minio=(_load_runtime_settings(MinioConfig) if 'minio' in selected_services else None), milvus=(_load_runtime_settings(MilvusConfig) if 'milvus' in selected_services else None), ollama=(_load_runtime_settings(OllamaConfig) if 'ollama' in selected_services else None), langfuse=(_load_runtime_settings(LangfuseConfig) if 'langfuse' in selected_services else None), nats=(_load_runtime_settings(NatsConfig) if 'nats' in selected_services else None))
     validate_runtime_security(common, keycloak=service_configs.keycloak, minio=service_configs.minio, milvus=service_configs.milvus)
     return service_configs
 
 
 @log_function_boundary()
-def load_available_service_configs(env: Mapping[str, str], *, services: set[str] | None=None) -> ServiceConfigs:
-    """Load candidates whose service-specific environment prefix is present."""
+def load_available_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
+    """Load candidates whose prefix is present in the process environment."""
+    env = os.environ
     selected_services = _normalize_requested_services(services)
     available_services = {
         service for service in selected_services
         if _service_is_present(SERVICE_CONFIG_TYPES[Service.parse(service)], env)
     }
-    return load_service_configs(env, services=available_services)
+    return load_service_configs(services=available_services)

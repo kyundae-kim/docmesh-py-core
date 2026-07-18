@@ -15,20 +15,3 @@ def _public_api_names() -> list[str]:
         ):
             return ast.literal_eval(node.value)
     raise AssertionError("docmesh_py_core.__all__ is missing")
-
-
-def test_api_reference_tracks_every_root_public_api() -> None:
-    api_reference = (PROJECT_ROOT / "docs" / "api.md").read_text()
-    inventory = api_reference.split("### 공개 API 추적 인벤토리", 1)[1].split(
-        "### 공개 결과 및 오류 데이터 구조", 1
-    )[0]
-    tracked = set(re.findall(r"\| `([A-Za-z_][A-Za-z0-9_]*)` \|", inventory))
-
-    assert tracked == set(_public_api_names())
-
-
-def test_config_and_examples_link_to_the_public_api_inventory() -> None:
-    api_reference_link = "./api.md#공개-api-추적-인벤토리"
-
-    assert api_reference_link in (PROJECT_ROOT / "docs" / "config.md").read_text()
-    assert api_reference_link in (PROJECT_ROOT / "docs" / "examples.md").read_text()

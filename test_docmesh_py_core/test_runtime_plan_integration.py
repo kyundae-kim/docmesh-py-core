@@ -6,9 +6,9 @@ from docmesh_py_core import (
     HealthcheckPolicy,
     RuntimePlan,
     Service,
-    assemble_service_runtime,
 )
 from test_docmesh_py_core.conftest import (
+    assemble_test_service_runtime as assemble_service_runtime,
     integration_service_env,
     integration_service_is_configured,
     require_integration_environment,

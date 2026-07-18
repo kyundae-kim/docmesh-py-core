@@ -12,11 +12,15 @@ from docmesh_py_core.factories import (
     ServiceCloseError,
     ServiceContainerProtocol,
     ServiceRuntime,
-    assemble_service_runtime,
-    assemble_services,
+    assemble_service_runtime as runtime_assemble_service_runtime,
+    assemble_services as runtime_assemble_services,
     async_close_service_clients,
 )
 from docmesh_py_core.runtime_plan import HealthcheckPolicy, RuntimePlan, Service
+from test_docmesh_py_core.conftest import (
+    assemble_test_service_runtime as assemble_service_runtime,
+    assemble_test_services as assemble_services,
+)
 
 
 pytestmark = [pytest.mark.unit]
@@ -113,11 +117,11 @@ def test_service_bundle_and_assembly_are_public_package_exports():
     import docmesh_py_core as package_root
 
     assert package_root.ServiceBundle is ServiceBundle
-    assert package_root.assemble_services is assemble_services
+    assert package_root.assemble_services is runtime_assemble_services
     assert package_root.ServiceRuntime is ServiceRuntime
     assert package_root.ServiceContainerProtocol is ServiceContainerProtocol
     assert package_root.ServiceCloseError is ServiceCloseError
-    assert package_root.assemble_service_runtime is assemble_service_runtime
+    assert package_root.assemble_service_runtime is runtime_assemble_service_runtime
     assert package_root.async_close_service_clients is async_close_service_clients
 
 
