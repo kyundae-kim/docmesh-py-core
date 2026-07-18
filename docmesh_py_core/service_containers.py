@@ -87,6 +87,7 @@ class ServiceRuntime:
     clients: dict[Service, ServiceHandle]
     selected_services: frozenset[Service]
     required_services: frozenset[Service] = frozenset()
+    startup_healthcheck_result: HealthCheckResult | None = None
     _closed: bool = field(default=False, init=False, repr=False)
 
     @property

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from typing import Any, TypeVar
 
@@ -8,7 +9,8 @@ from .config import (
     ConfigError, ConfigIssue, load_available_service_configs, validate_service_requirements,
 )
 from .function_logging import log_function_boundary
-from .runtime_plan import RuntimePlan, Service
+from .health import HealthCheckError
+from .runtime_plan import HealthcheckPolicy, RuntimePlan, Service, StartupFailureMode
 from .service_catalog import SERVICE_CATALOG, ServiceDescriptor
 from .service_clients import HealthCheck, ServiceClientWrapper
 from .service_containers import (
@@ -107,15 +109,35 @@ async def assemble_service_runtime(
     )
     if plan.healthcheck.on_startup:
         try:
-            await runtime.check(
-                parallel=plan.healthcheck.parallel,
-                timeout_seconds=plan.healthcheck.timeout_seconds,
-                overall_timeout_seconds=plan.healthcheck.overall_timeout_seconds,
-            )
+            await _run_startup_healthcheck(runtime, plan.healthcheck)
         except BaseException:
             await runtime.close()
             raise
     return runtime
+
+
+async def _run_startup_healthcheck(
+    runtime: ServiceRuntime,
+    policy: HealthcheckPolicy,
+) -> None:
+    """Apply retry and exhausted-failure behavior to startup healthchecks."""
+    for attempt in range(policy.attempts):
+        try:
+            runtime.startup_healthcheck_result = await runtime.check(
+                parallel=policy.parallel,
+                timeout_seconds=policy.timeout_seconds,
+                overall_timeout_seconds=policy.overall_timeout_seconds,
+            )
+            return
+        except HealthCheckError as exc:
+            runtime.startup_healthcheck_result = exc.result
+            if attempt + 1 < policy.attempts:
+                if policy.retry_delay_seconds:
+                    await asyncio.sleep(policy.retry_delay_seconds)
+                continue
+            if policy.failure_mode == StartupFailureMode.REPORT:
+                return
+            raise
 
 
 @log_function_boundary()

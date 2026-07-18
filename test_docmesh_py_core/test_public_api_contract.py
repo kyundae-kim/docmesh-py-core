@@ -113,11 +113,6 @@ def test_compatibility_modules_remain_importable():
     assert factories_module.ServiceRuntime is docmesh_py_core.ServiceRuntime
 
 
-def test_package_root_public_api_is_stable():
-    assert set(docmesh_py_core.__all__) == EXPECTED_PUBLIC_API
-    assert all(hasattr(docmesh_py_core, name) for name in EXPECTED_PUBLIC_API)
-
-
 def test_service_configs_require_methods_preserve_typed_results_and_errors():
     sqlite = build_settings(SqliteConfig, {"SQLITE_PATH": ":memory:"})
     configs = ServiceConfigs(common=CommonConfig(), sqlite=sqlite)

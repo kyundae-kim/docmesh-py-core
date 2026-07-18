@@ -60,7 +60,6 @@ class CommonConfig(DocmeshBaseSettings):
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='DOCMESH_')
     env: str = 'development'
-    healthcheck_enabled: bool = True
     security_mode: Literal['development', 'production'] | None = None
     production_aliases: CsvList = Field(default_factory=lambda: ['prod', 'production'])
 

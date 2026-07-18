@@ -67,7 +67,7 @@ def test_common_config_defaults():
 
     assert isinstance(config, CommonConfig)
     assert config.env == "development"
-    assert config.healthcheck_enabled is True
+    assert "healthcheck_enabled" not in CommonConfig.model_fields
 
 
 def test_common_config_supports_explicit_security_mode_and_production_aliases():
@@ -85,28 +85,6 @@ def test_common_config_supports_explicit_security_mode_and_production_aliases():
     assert aliases.common.is_production is True
     assert development.common.is_production is False
     assert production.common.is_production is True
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("true", True),
-        ("1", True),
-        ("yes", True),
-        ("on", True),
-        ("false", False),
-        ("0", False),
-        ("no", False),
-        ("off", False),
-    ],
-)
-def test_common_config_accepts_documented_boolean_environment_spellings(raw: str, expected: bool):
-    settings = _runtime_load_service_configs(
-        {"DOCMESH_HEALTHCHECK_ENABLED": raw},
-        services=set(),
-    )
-
-    assert settings.common.healthcheck_enabled is expected
 
 
 def test_postgres_config_raises_when_required_env_is_missing():
@@ -218,7 +196,6 @@ def test_load_settings_parses_required_services_and_defaults():
     )
 
     assert settings.common.env == "development"
-    assert settings.common.healthcheck_enabled is True
     assert isinstance(settings.keycloak, KeycloakConfig)
     assert settings.keycloak.verify_ssl is True
     assert isinstance(settings.postgres, PostgresConfig)

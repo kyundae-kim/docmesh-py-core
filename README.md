@@ -51,76 +51,69 @@ uv sync
 
 ## 빠른 시작
 
-이 패키지는 **assembly-first, direct-api-when-needed** 정책을 따릅니다.
+이 패키지는 **runtime-plan-first, direct-api-when-needed** 정책을 따릅니다.
 
-기존 `docmesh_py_core.config`와 `docmesh_py_core.factories` 모듈은 import 호환성을 위한 호환 facade입니다. 신규 코드는 package root에서 공개 API를 import하고, 비동기 조립에는 typed `RuntimePlan`을 사용하세요. `diagnose_services()`와 `assemble_service_runtime()`의 legacy 선택 인자는 v0.4.0 제거를 목표로 합니다.
+`assemble_service_runtime()`을 일반 애플리케이션의 표준 bootstrap 진입점으로 사용합니다. 서비스 선택, 필수 준비 상태, 대안 서비스와 startup healthcheck 정책은 모두 typed `RuntimePlan`에 선언합니다. 설정과 client는 core가 프로세스 환경변수에서 로드하고 조립합니다.
 
-- 애플리케이션 startup/shutdown에서 서비스 lifecycle을 관리할 때는 `assemble_services()` 또는 `assemble_service_runtime()`을 먼저 선택합니다.
-- Keycloak 인증처럼 특정 기능만 사용하거나, CLI·배치·테스트에서 SDK 옵션과 lifecycle을 직접 제어해야 할 때만 서비스별 config/factory API를 사용합니다.
+`assemble_services()`는 동기 전용 direct API이며, CLI·배치처럼 이벤트 루프가 없고 NATS를 사용하지 않는 제한된 통합에만 사용합니다. 서비스별 `*Config`와 `create_*_client()`는 특정 SDK 옵션이나 domain API를 직접 제어해야 할 때 유지되는 저수준 API입니다.
 
-이 정책에 따라 보통 아래 세 가지 방식으로 시작합니다.
+기존 `docmesh_py_core.config`와 `docmesh_py_core.factories` 모듈은 import 호환성을 위한 facade입니다. 신규 코드는 package root에서 공개 API를 import하세요.
 
-### A. 권장: 동기 서비스 assembly 경로
+### 표준: `RuntimePlan` 기반 bootstrap
 
-적합한 상황:
-
-- 애플리케이션 startup에서 동기 서비스 여러 개를 함께 조립함
-- 선언적 `required` / `one_of` 검증과 startup healthcheck가 필요함
-- 생성된 서비스의 종료를 하나의 bundle로 관리하고 싶음
-
-기본 순서:
-
-1. 환경변수 준비
-2. `assemble_services()`로 설정 탐색, 요구조건 검증, client 생성을 수행
-3. 필요하면 `check_on_startup=True`로 startup healthcheck 수행
-4. context manager 종료 시 생성된 client를 정리
-
-#### 예시: SQLite 조립
+1. 선택 서비스의 환경변수를 프로세스에 설정합니다.
+2. 같은 plan으로 `diagnose_services()`를 실행해 네트워크 연결 전에 설정을 확인합니다.
+3. `assemble_service_runtime()`으로 client와 lifecycle을 조립합니다.
+4. `async with` 종료 시 생성된 client를 정리합니다.
 
 ```python
-from docmesh_py_core import assemble_services
-
-bundle = assemble_services(
-    {"SQLITE_PATH": ":memory:"},
-    services={"sqlite"},
-    required={"sqlite"},
-    check_on_startup=True,
+from docmesh_py_core import (
+    HealthcheckPolicy,
+    RuntimePlan,
+    Service,
+    assemble_service_runtime,
+    diagnose_services,
 )
-
-with bundle:
-    sqlite = bundle.clients["sqlite"]
-    with sqlite.connect() as conn:
-        conn.exec_driver_sql("SELECT 1")
-```
-
-### B. 권장: 비동기 runtime assembly 경로
-
-적합한 상황:
-
-- NATS를 포함함
-- async healthcheck, timeout, best-effort async cleanup이 필요함
-- FastAPI 등 async lifespan에서 서비스를 함께 관리함
-
-```python
-from docmesh_py_core import HealthcheckPolicy, RuntimePlan, Service, assemble_service_runtime
 
 plan = RuntimePlan(
     services=(Service.SQLITE.required(), Service.NATS.required()),
     healthcheck=HealthcheckPolicy(on_startup=True, timeout_seconds=5),
 )
-runtime = await assemble_service_runtime(
-    {
-        "SQLITE_PATH": ":memory:",
-        "NATS_SERVERS": "nats://localhost:4222",
-    },
-    plan=plan,
-)
+diagnosis = diagnose_services(plan=plan)
+if not diagnosis.ok:
+    raise RuntimeError(diagnosis.to_dict())
+
+runtime = await assemble_service_runtime(plan=plan)
 
 async with runtime:
     nats = runtime.require(Service.NATS)
 ```
 
-### C. 필요 시: 서비스별 direct API 경로
+#### Startup healthcheck 정책
+
+startup healthcheck는 `RuntimePlan.healthcheck`만 제어합니다. `DOCMESH_HEALTHCHECK_ENABLED`는 지원하지 않습니다. 환경변수는 서비스 연결과 실행 환경 보안 설정을 제공하고, runtime plan은 시작 시 상태 확인과 실패 처리를 결정합니다.
+
+| 제어 대상 | 선언 위치 |
+| --- | --- |
+| 서비스 endpoint·자격증명·SDK 기본값 | 서비스별 환경변수 |
+| 개발/운영 보안 모드 | `DOCMESH_ENV`, `DOCMESH_SECURITY_MODE` |
+| 시작 시 check 실행·병렬 실행·timeout | `HealthcheckPolicy` |
+| 실패 시 시작 중단 또는 결과 보고 | `HealthcheckPolicy.failure_mode` |
+| startup check 재시도 횟수·간격 | `HealthcheckPolicy.attempts`, `retry_delay_seconds` |
+
+기본값은 startup check를 실행하지 않는 것입니다. 실행할 때는 `StartupFailureMode.FAIL`이 필수 서비스 실패 후 시작을 중단하며, `StartupFailureMode.REPORT`는 실패 결과를 `runtime.startup_healthcheck_result`에 남기고 runtime을 반환합니다.
+
+#### 대표 plan preset과 서비스 카탈로그
+
+- `minimal_runtime_plan()`: 필수 SQLite 하나로 시작하는 로컬 최소 구성
+- `production_runtime_plan(services)`: 선언한 서비스를 모두 필수로 두고 병렬 startup check, timeout, 3회 재시도를 적용하는 운영 구성
+- `authenticated_runtime_plan(services)`: Keycloak을 필수 서비스로 추가하고 나머지 선택의 required/optional 의미를 유지하는 인증 포함 구성
+
+`SERVICE_CATALOG`의 각 descriptor는 `environment_variables()`로 필수 여부, 조건부 필수 규칙, 기본값, secret 여부와 production 제약을 제공합니다. `required_environment()`는 그중 필수·조건부 필수 항목만 반환합니다. 카탈로그는 환경변수 값을 읽거나 secret 원문을 노출하지 않습니다.
+
+`diagnose_services()`는 서비스별 상태와 문제 외에도 완전한 설정에 적용된 non-secret 기본값을 `applied_defaults`로 반환합니다. production transport 보안 위반도 client 조립 전에 같은 진단 결과에서 확인할 수 있습니다.
+
+### 필요 시: direct API 경로
 
 적합한 상황:
 
@@ -271,7 +264,8 @@ print(user.sub, user.preferred_username)
 
 ## 설계 요약
 
-- 애플리케이션 lifecycle에는 `assemble_services()` 또는 `assemble_service_runtime()`을 우선 권장합니다.
+- 일반 애플리케이션 lifecycle에는 typed `RuntimePlan`과 `assemble_service_runtime()`을 표준으로 사용합니다.
+- `assemble_services()`는 NATS가 없는 동기 전용 direct 통합에 한정합니다.
 - 서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.
 - `load_service_configs()`는 direct 경로에서 서비스 묶음을 검증하는 기본 로더입니다.
 - 서비스 생성은 `ServiceFactoryRegistry` 대신 `create_*_client()` 함수 중심입니다.

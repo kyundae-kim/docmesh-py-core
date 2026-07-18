@@ -9,10 +9,14 @@ from .config_errors import (
 )
 from .config_loading import (
     ServiceConfigs, _load_runtime_settings, _normalize_requested_services, _service_is_present,
+    runtime_security_issues,
 )
 from .function_logging import log_function_boundary
 from .runtime_plan import RuntimePlan, Service
-from .settings import CommonConfig, MinioConfig, SERVICE_CONFIG_TYPES, SUPPORTED_SERVICES
+from .settings import (
+    CommonConfig, DocmeshBaseSettings, KeycloakConfig, MilvusConfig, MinioConfig,
+    SERVICE_CONFIG_TYPES, SUPPORTED_SERVICES,
+)
 
 
 @log_function_boundary()
@@ -32,6 +36,7 @@ def diagnose_services(
 
     candidate_services = _normalize_requested_services(services)
     diagnoses: dict[str, ServiceConfigurationDiagnosis] = {}
+    loaded_configs: dict[str, DocmeshBaseSettings] = {}
     issues: list[ConfigIssue] = []
     selected_services: set[str] = set()
     for service in sorted(candidate_services):
@@ -40,7 +45,7 @@ def diagnose_services(
             diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='absent')
             continue
         try:
-            _load_runtime_settings(settings_cls)
+            loaded_config = _load_runtime_settings(settings_cls)
         except ConfigError as exc:
             state: Literal['partial', 'invalid'] = (
                 'partial'
@@ -54,7 +59,12 @@ def diagnose_services(
             )
             issues.extend(exc.issues)
             continue
-        diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='complete')
+        diagnoses[service] = ServiceConfigurationDiagnosis(
+            service=service,
+            state='complete',
+            applied_defaults=_applied_defaults(loaded_config),
+        )
+        loaded_configs[service] = loaded_config
         selected_services.add(service)
 
     required_services = _normalize_requested_services(required or set())
@@ -92,12 +102,33 @@ def diagnose_services(
     common = _load_runtime_settings(CommonConfig)
     if common.is_production:
         issues.extend(_production_placeholder_issues(env, selected_services))
+        keycloak = loaded_configs.get('keycloak')
+        minio = loaded_configs.get('minio')
+        milvus = loaded_configs.get('milvus')
+        issues.extend(runtime_security_issues(
+            common,
+            keycloak=keycloak if isinstance(keycloak, KeycloakConfig) else None,
+            minio=minio if isinstance(minio, MinioConfig) else None,
+            milvus=milvus if isinstance(milvus, MilvusConfig) else None,
+        ))
 
     return EnvironmentDiagnosis(
         services=diagnoses,
         selected_services=frozenset(selected_services),
         issues=tuple(issues),
     )
+
+
+def _applied_defaults(config: DocmeshBaseSettings) -> dict[str, object]:
+    """Return non-secret values supplied by model defaults rather than the environment."""
+    defaults: dict[str, object] = {}
+    for field_name, field_info in type(config).model_fields.items():
+        if field_name in config.model_fields_set or not field_info.repr:
+            continue
+        value = getattr(config, field_name)
+        if value is not None:
+            defaults[type(config).env_key(field_name)] = value
+    return defaults
 
 
 def _production_placeholder_issues(

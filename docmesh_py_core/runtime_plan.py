@@ -50,6 +50,13 @@ class ServiceSelection:
     required: bool = False
 
 
+class StartupFailureMode(StrEnum):
+    """Action taken after startup healthcheck attempts are exhausted."""
+
+    FAIL = "fail"
+    REPORT = "report"
+
+
 @dataclass(frozen=True)
 class HealthcheckPolicy:
     """Startup and timeout policy applied by asynchronous runtime assembly."""
@@ -58,8 +65,12 @@ class HealthcheckPolicy:
     parallel: bool = False
     timeout_seconds: float | None = None
     overall_timeout_seconds: float | None = None
+    failure_mode: StartupFailureMode = StartupFailureMode.FAIL
+    attempts: int = 1
+    retry_delay_seconds: float = 0
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, 'failure_mode', StartupFailureMode(self.failure_mode))
         for name, value in (
             ("timeout_seconds", self.timeout_seconds),
             ("overall_timeout_seconds", self.overall_timeout_seconds),
@@ -70,6 +81,18 @@ class HealthcheckPolicy:
                     reason_code="invalid_healthcheck_timeout",
                     remediation=f"Set {name} to a positive number or None",
                 )
+        if self.attempts < 1:
+            raise InvalidRuntimePlanError(
+                "attempts must be at least one",
+                reason_code="invalid_healthcheck_attempts",
+                remediation="Set attempts to one or more",
+            )
+        if self.retry_delay_seconds < 0:
+            raise InvalidRuntimePlanError(
+                "retry_delay_seconds cannot be negative",
+                reason_code="invalid_healthcheck_retry_delay",
+                remediation="Set retry_delay_seconds to zero or more",
+            )
 
 
 @dataclass(frozen=True)

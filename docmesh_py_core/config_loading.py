@@ -154,12 +154,34 @@ def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[st
 
 
 @log_function_boundary()
+def runtime_security_issues(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> tuple[ConfigIssue, ...]:
+    """Return actionable transport-security issues for the selected environment."""
+    if not common.is_production:
+        return ()
+    checks = (
+        ('keycloak', 'KEYCLOAK_VERIFY_SSL', keycloak is not None and not keycloak.verify_ssl),
+        ('minio', 'MINIO_SECURE', minio is not None and not minio.secure),
+        ('milvus', 'MILVUS_SECURE', milvus is not None and not milvus.secure),
+    )
+    return tuple(
+        ConfigIssue(
+            service=service,
+            env_key=env_key,
+            reason='SSL verification and transport security cannot be disabled in production',
+            error_type='production_transport_security',
+            remediation=f'Set {env_key}=true in production',
+        )
+        for service, env_key, violated in checks
+        if violated
+    )
+
+
+@log_function_boundary()
 def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> None:
     """Reject transport-security settings that are unsafe in production."""
-    if not common.is_production:
-        return
-    if ((keycloak is not None and (not keycloak.verify_ssl)) or (minio is not None and (not minio.secure)) or (milvus is not None and (not milvus.secure))):
-        raise ConfigError('SSL verification cannot be disabled in production')
+    issues = runtime_security_issues(common, keycloak=keycloak, minio=minio, milvus=milvus)
+    if issues:
+        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=issues)
 
 
 @log_function_boundary()
