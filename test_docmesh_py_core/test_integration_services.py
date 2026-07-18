@@ -34,6 +34,18 @@ from test_docmesh_py_core.conftest import (
     keycloak_integration_token_is_configured,
     require_integration_environment,
 )
+from docmesh_py_core.config import (
+    CommonConfig,
+    KeycloakConfig,
+    KeycloakDiscoveryConfig,
+    LangfuseConfig,
+    MilvusConfig,
+    MinioConfig,
+    NatsConfig,
+    OllamaConfig,
+    PostgresConfig,
+    SqliteConfig,
+)
 
 
 pytestmark = [pytest.mark.integration]
@@ -121,11 +133,11 @@ def test_sqlite_wrapper_check_with_local_memory_database():
 @pytest.mark.parametrize(
     ("service_name", "config_type", "client_factory"),
     [
-        pytest.param("postgres", PostgresIntegrationConfig, create_postgres_client, id="postgres"),
-        pytest.param("minio", MinioIntegrationConfig, create_minio_client, id="minio"),
-        pytest.param("milvus", MilvusIntegrationConfig, create_milvus_client, id="milvus"),
-        pytest.param("ollama", OllamaIntegrationConfig, create_ollama_client, id="ollama"),
-        pytest.param("langfuse", LangfuseIntegrationConfig, create_langfuse_client, id="langfuse"),
+        pytest.param("postgres", PostgresConfig, create_postgres_client, id="postgres"),
+        pytest.param("minio", MinioConfig, create_minio_client, id="minio"),
+        pytest.param("milvus", MilvusConfig, create_milvus_client, id="milvus"),
+        pytest.param("ollama", OllamaConfig, create_ollama_client, id="ollama"),
+        pytest.param("langfuse", LangfuseConfig, create_langfuse_client, id="langfuse"),
     ],
 )
 def test_sync_wrapper_check_against_real_service(
