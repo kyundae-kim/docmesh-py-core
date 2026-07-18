@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import os
-import warnings
 from typing import Literal
 
 from .config_errors import (
@@ -19,39 +18,17 @@ from .settings import CommonConfig, MinioConfig, SERVICE_CONFIG_TYPES, SUPPORTED
 @log_function_boundary()
 def diagnose_services(
     *,
-    plan: RuntimePlan | None = None,
-    services: set[str] | None = None,
-    required: set[str] | None = None,
-    one_of: tuple[set[str], ...] = (),
+    plan: RuntimePlan,
     selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
 ) -> EnvironmentDiagnosis:
-    """Diagnose process-environment configuration; legacy selection arguments are deprecated."""
+    """Diagnose process-environment configuration for a typed runtime plan."""
     env = os.environ
     if selection_mode not in {'auto', 'explicit', 'strict'}:
         raise ConfigError(f'Unsupported selection mode: {selection_mode}')
 
-    if plan is not None:
-        if services is not None or required is not None or one_of:
-            raise ConfigError(
-                'Runtime plan cannot be combined with legacy selection arguments',
-                issues=(ConfigIssue(
-                    service='services',
-                    env_key=None,
-                    reason='Runtime plan cannot be combined with legacy selection arguments',
-                    error_type='mixed_runtime_plan_arguments',
-                    remediation='Pass plan or services/required/one_of, not both',
-                ),),
-            )
-        services = {service.value for service in plan.selected_services}
-        required = {service.value for service in plan.required_services}
-        one_of = tuple({service.value for service in group} for group in plan.alternative_groups)
-    else:
-        warnings.warn(
-            'Legacy diagnose_services() arguments are deprecated and will be '
-            'removed in v0.4.0; pass a RuntimePlan via plan= instead',
-            DeprecationWarning,
-            stacklevel=2,
-        )
+    services = {service.value for service in plan.selected_services}
+    required = {service.value for service in plan.required_services}
+    one_of = tuple({service.value for service in group} for group in plan.alternative_groups)
 
     candidate_services = _normalize_requested_services(services)
     diagnoses: dict[str, ServiceConfigurationDiagnosis] = {}

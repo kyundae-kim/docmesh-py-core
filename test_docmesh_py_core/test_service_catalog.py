@@ -26,11 +26,16 @@ def test_catalog_and_settings_registry_cover_the_same_services():
     )
 
 
-def test_postgres_catalog_prefers_individual_fields_and_marks_dsn_as_deprecated():
+def test_postgres_catalog_only_requires_individual_connection_fields():
     requirements = {
         requirement.key: requirement
         for requirement in SERVICE_CATALOG[Service.POSTGRES].required_environment()
     }
 
-    assert {"POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"}.issubset(requirements)
-    assert "deprecated" in (requirements["POSTGRES_DSN"].required_when or "")
+    assert set(requirements) == {
+        "POSTGRES_HOST",
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+    }
+    assert all(requirement.required_when is None for requirement in requirements.values())

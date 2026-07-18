@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, TypeVar
 
@@ -152,43 +151,15 @@ class PostgresConfig(DocmeshBaseSettings):
     """PostgreSQL connection and SQLAlchemy pool configuration."""
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='POSTGRES_')
-    dsn: str | None = None
-    host: str | None = None
+    host: str
     port: int = Field(default=5432, ge=1)
-    db: str | None = None
-    user: str | None = None
-    password: str | None = None
+    db: str
+    user: str
+    password: str = Field(repr=False)
     sslmode: str = 'prefer'
     connect_timeout_seconds: int = Field(default=10, ge=1)
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_connection_shape(self) -> 'PostgresConfig':
-        if self.dsn:
-            individual_fields = {'host', 'port', 'db', 'user', 'password'}
-            configured_individual_fields = {
-                field_name
-                for field_name in self.model_fields_set.intersection(individual_fields)
-                if getattr(self, field_name) is not None
-            }
-            if configured_individual_fields:
-                raise ValueError(
-                    'POSTGRES_DSN cannot be combined with individual PostgreSQL connection fields'
-                )
-            warnings.warn(
-                'POSTGRES_DSN is deprecated; use POSTGRES_HOST, POSTGRES_PORT, '
-                'POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD instead',
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            return self
-        required_fields = {self.env_key('host'): self.host, self.env_key('db'): self.db, self.env_key('user'): self.user, self.env_key('password'): self.password}
-        missing = [name for name, value in required_fields.items() if value is None]
-        if missing:
-            raise ValueError(f'Missing required environment variables: {", ".join(missing)}')
-        return self
 
 class SqliteConfig(DocmeshBaseSettings):
     """SQLite path, locking, readonly, and WAL configuration."""

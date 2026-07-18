@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from types import MappingProxyType
 from unittest.mock import Mock
 
@@ -109,7 +110,7 @@ def test_runtime_plan_rejects_contradictory_declarations(kwargs, reason_code):
 
 
 @pytest.mark.asyncio
-async def test_assemble_service_runtime_accepts_plan_and_rejects_mixed_legacy_arguments():
+async def test_assemble_service_runtime_accepts_plan_as_its_only_policy_input():
     plan = RuntimePlan(services=(Service.SQLITE.required(),))
     wrapper = Mock()
     wrapper.check = Mock(return_value=None)
@@ -124,47 +125,19 @@ async def test_assemble_service_runtime_accepts_plan_and_rejects_mixed_legacy_ar
     assert runtime.required_services == frozenset({Service.SQLITE})
     await runtime.close()
 
-    with pytest.raises(InvalidRuntimePlanError) as exc_info:
-        await assemble_test_service_runtime(
-            {"SQLITE_PATH": ":memory:"},
-            plan=plan,
-            services={"sqlite"},
-        )
-    assert exc_info.value.reason_code == "mixed_runtime_plan_arguments"
+    assert tuple(inspect.signature(assemble_service_runtime).parameters) == (
+        "plan",
+        "engine_options",
+        "factory_overrides",
+    )
 
 
-@pytest.mark.asyncio
-async def test_assemble_service_runtime_warns_for_legacy_runtime_arguments():
-    wrapper = Mock()
-    wrapper.check = Mock(return_value=None)
-    wrapper.close = Mock(return_value=None)
-
-    with pytest.warns(
-        DeprecationWarning,
-        match=r"Legacy assemble_service_runtime\(\) arguments are deprecated.*RuntimePlan",
-    ):
-        runtime = await assemble_test_service_runtime(
-            {"SQLITE_PATH": ":memory:"},
-            services={"sqlite"},
-            required={"sqlite"},
-            factory_overrides={Service.SQLITE: Mock(return_value=wrapper)},
-        )
-
-    await runtime.close()
-
-
-def test_diagnose_services_warns_for_legacy_runtime_arguments():
-    with pytest.warns(
-        DeprecationWarning,
-        match=r"Legacy diagnose_services\(\) arguments are deprecated.*RuntimePlan",
-    ):
-        diagnosis = diagnose_test_services(
-            {"SQLITE_PATH": ":memory:"},
-            services={"sqlite"},
-            required={"sqlite"},
-        )
-
-    assert diagnosis.ok is True
+def test_diagnose_services_accepts_runtime_plan_as_its_only_selection_input():
+    assert tuple(inspect.signature(diagnose_services).parameters) == (
+        "plan",
+        "selection_mode",
+    )
+    assert not hasattr(RuntimePlan, "from_legacy")
 
 
 def test_runtime_typed_get_and_require_distinguish_selection_from_initialization():

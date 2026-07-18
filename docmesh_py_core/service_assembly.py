@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from typing import Any, TypeVar
-import warnings
+
 
 from .config import (
     ConfigError, ConfigIssue, load_available_service_configs, validate_service_requirements,
 )
 from .function_logging import log_function_boundary
-from .runtime_plan import HealthcheckPolicy, InvalidRuntimePlanError, RuntimePlan, Service
+from .runtime_plan import RuntimePlan, Service
 from .service_catalog import SERVICE_CATALOG, ServiceDescriptor
 from .service_clients import HealthCheck, ServiceClientWrapper
 from .service_containers import (
@@ -58,55 +58,16 @@ def _create_service_client(
 @log_function_boundary()
 async def assemble_service_runtime(
     *,
-    plan: RuntimePlan | None = None,
-    services: set[str] | None = None,
-    required: set[str] | None = None,
-    one_of: tuple[set[str], ...] = (),
+    plan: RuntimePlan,
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
     factory_overrides: Mapping[Service | str, Callable[[Any], Any]] | None = None,
-    check_on_startup: bool = False,
-    parallel_healthchecks: bool = False,
-    healthcheck_timeout_seconds: float | None = None,
-    overall_healthcheck_timeout_seconds: float | None = None,
 ) -> ServiceRuntime:
-    """Assemble selected clients; legacy selection arguments are deprecated."""
-    if plan is not None and (
-        services is not None
-        or required is not None
-        or one_of
-        or check_on_startup
-        or parallel_healthchecks
-        or healthcheck_timeout_seconds is not None
-        or overall_healthcheck_timeout_seconds is not None
-    ):
-        raise InvalidRuntimePlanError(
-            'Runtime plan cannot be combined with legacy selection or health arguments',
-            reason_code='mixed_runtime_plan_arguments',
-            remediation='Pass plan or legacy arguments, not both',
-        )
-    if plan is None:
-        warnings.warn(
-            'Legacy assemble_service_runtime() arguments are deprecated and will '
-            'be removed in v0.4.0; pass a RuntimePlan via plan= instead',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    resolved_plan = plan or RuntimePlan.from_legacy(
-        services=services,
-        required=required,
-        one_of=one_of,
-        healthcheck=HealthcheckPolicy(
-            on_startup=check_on_startup,
-            parallel=parallel_healthchecks,
-            timeout_seconds=healthcheck_timeout_seconds,
-            overall_timeout_seconds=overall_healthcheck_timeout_seconds,
-        ),
-    )
-    service_names = {service.value for service in resolved_plan.selected_services}
-    required_names = {service.value for service in resolved_plan.required_services}
+    """Assemble selected clients according to a typed runtime plan."""
+    service_names = {service.value for service in plan.selected_services}
+    required_names = {service.value for service in plan.required_services}
     alternative_names = tuple(
         {service.value for service in group}
-        for group in resolved_plan.alternative_groups
+        for group in plan.alternative_groups
     )
     configs = load_available_service_configs(services=service_names)
     selected_names = validate_service_requirements(
@@ -142,14 +103,14 @@ async def assemble_service_runtime(
         configs=configs,
         clients=clients,
         selected_services=selected_services,
-        required_services=resolved_plan.required_services,
+        required_services=plan.required_services,
     )
-    if resolved_plan.healthcheck.on_startup:
+    if plan.healthcheck.on_startup:
         try:
             await runtime.check(
-                parallel=resolved_plan.healthcheck.parallel,
-                timeout_seconds=resolved_plan.healthcheck.timeout_seconds,
-                overall_timeout_seconds=resolved_plan.healthcheck.overall_timeout_seconds,
+                parallel=plan.healthcheck.parallel,
+                timeout_seconds=plan.healthcheck.timeout_seconds,
+                overall_timeout_seconds=plan.healthcheck.overall_timeout_seconds,
             )
         except BaseException:
             await runtime.close()

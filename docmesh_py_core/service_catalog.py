@@ -49,11 +49,10 @@ SERVICE_CATALOG = MappingProxyType({
         EnvironmentRequirement('KEYCLOAK_CLIENT_SECRET', secret=True, required_when='KEYCLOAK_CLIENT_PUBLIC=false'),
     )),
     Service.POSTGRES: ServiceDescriptor(Service.POSTGRES, SERVICE_CONFIG_TYPES[Service.POSTGRES], create_postgres_client, True, 1, (
-        EnvironmentRequirement('POSTGRES_HOST', required_when='POSTGRES_DSN is not used'),
-        EnvironmentRequirement('POSTGRES_DB', required_when='POSTGRES_DSN is not used'),
-        EnvironmentRequirement('POSTGRES_USER', required_when='POSTGRES_DSN is not used'),
-        EnvironmentRequirement('POSTGRES_PASSWORD', secret=True, required_when='POSTGRES_DSN is not used'),
-        EnvironmentRequirement('POSTGRES_DSN', secret=True, required_when='deprecated compatibility path only'),
+        EnvironmentRequirement('POSTGRES_HOST'),
+        EnvironmentRequirement('POSTGRES_DB'),
+        EnvironmentRequirement('POSTGRES_USER'),
+        EnvironmentRequirement('POSTGRES_PASSWORD', secret=True),
     )),
     Service.SQLITE: ServiceDescriptor(Service.SQLITE, SERVICE_CONFIG_TYPES[Service.SQLITE], create_sqlite_client, True, 2, (
         EnvironmentRequirement('SQLITE_PATH'),

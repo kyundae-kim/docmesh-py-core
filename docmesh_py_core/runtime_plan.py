@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
 
 from .errors import InvalidRuntimePlanError, UnknownServiceError
 
@@ -139,33 +138,3 @@ class RuntimePlan:
     def alternative_groups(self) -> tuple[frozenset[Service], ...]:
         """Return normalized one-of policy groups for introspection."""
         return tuple(frozenset(group) for group in self.one_of)
-
-    @classmethod
-    def from_legacy(
-        cls,
-        *,
-        services: Iterable[Service | str] | None,
-        required: Iterable[Service | str] | None = None,
-        one_of: Iterable[Iterable[Service | str]] = (),
-        healthcheck: HealthcheckPolicy | None = None,
-    ) -> RuntimePlan:
-        """Convert the existing string/set parameters into a typed runtime plan."""
-        selected = tuple(Service.parse(item) for item in (services or tuple(Service)))
-        required_services = frozenset(Service.parse(item) for item in (required or ()))
-        missing = required_services.difference(selected)
-        if missing:
-            names = ", ".join(sorted(item.value for item in missing))
-            raise InvalidRuntimePlanError(
-                f"Required services are not selected: {names}",
-                reason_code="required_service_not_selected",
-                remediation="Include every required service in services",
-            )
-        selections = tuple(
-            ServiceSelection(service, required=service in required_services)
-            for service in selected
-        )
-        return cls(
-            services=selections,
-            one_of=tuple(tuple(Service.parse(item) for item in group) for group in one_of),
-            healthcheck=healthcheck or HealthcheckPolicy(),
-        )

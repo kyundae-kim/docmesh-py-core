@@ -116,46 +116,12 @@ def test_postgres_config_raises_when_required_env_is_missing():
     assert "POSTGRES_HOST" in str(exc_info.value)
 
 
-def test_direct_postgres_config_warns_when_loading_deprecated_dsn():
-    with pytest.warns(DeprecationWarning, match="POSTGRES_DSN is deprecated; use POSTGRES_HOST"):
-        config = build_postgres_config({"POSTGRES_DSN": "postgresql://legacy:***@db.example.com:5432/app"})
+def test_postgres_config_no_longer_supports_dsn():
+    assert "dsn" not in PostgresConfig.model_fields
 
-    assert config.dsn == "postgresql://legacy:***@db.example.com:5432/app"
-    assert config.port == 5432
-
-
-def test_postgres_config_allows_deprecated_dsn_with_blank_individual_fields():
-    with pytest.warns(DeprecationWarning):
-        config = build_postgres_config(
-            {
-                "POSTGRES_DSN": "postgresql://legacy:password@db.example.com:5432/app",
-                "POSTGRES_HOST": "",
-                "POSTGRES_DB": "",
-                "POSTGRES_USER": "",
-                "POSTGRES_PASSWORD": "",
-            }
-        )
-
-    assert config.host is None
-
-
-@pytest.mark.parametrize(
-    ("env_key", "value"),
-    [
-        ("POSTGRES_HOST", "db.example.com"),
-        ("POSTGRES_PORT", "5433"),
-        ("POSTGRES_DB", "other"),
-        ("POSTGRES_USER", "other-user"),
-        ("POSTGRES_PASSWORD", "other-password"),
-    ],
-)
-def test_postgres_config_rejects_dsn_combined_with_individual_connection_fields(env_key: str, value: str):
-    with pytest.raises(ValidationError, match="POSTGRES_DSN cannot be combined with individual PostgreSQL connection fields"):
+    with pytest.raises(ValidationError, match="host"):
         build_postgres_config(
-            {
-                "POSTGRES_DSN": "postgresql://conflict:password@db.example.com:5432/app",
-                env_key: value,
-            }
+            {"POSTGRES_DSN": "postgresql://legacy:***@db.example.com:5432/app"}
         )
 
 

@@ -10,7 +10,7 @@ from nats import connect as nats_connect
 from ollama import Client as OllamaClient
 from pymilvus import MilvusClient
 from sqlalchemy import create_engine, event
-from sqlalchemy.engine import Engine, URL, make_url
+from sqlalchemy.engine import Engine, URL
 
 from .function_logging import log_function_boundary
 from .keycloak import KeycloakAuthService
@@ -168,15 +168,13 @@ def _merge_engine_options(defaults: Mapping[str, Any], overrides: Mapping[str, A
 
 @log_function_boundary()
 def _postgres_url(config: PostgresConfig) -> str | URL:
-    if config.dsn:
-        return make_url(config.dsn)
     return URL.create(
         'postgresql+psycopg',
-        username=config.user or '',
-        password=config.password or '',
-        host=config.host or 'localhost',
+        username=config.user,
+        password=config.password,
+        host=config.host,
         port=config.port,
-        database=config.db or '',
+        database=config.db,
     )
 
 
