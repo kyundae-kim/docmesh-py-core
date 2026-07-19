@@ -2,7 +2,7 @@
 
 ## 1. 문서 목적과 적용 범위
 
-이 문서는 docmesh-py-core v0.3.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다. 공개 API의 정확한 시그니처와 사용 예제는 [API Reference](./api.md), 환경변수 이름과 값 규칙은 [Configuration Guide](./config.md)를 따른다.
+이 문서는 docmesh-py-core v0.3.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
 
 본 SRS의 대상은 Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS 연결을 위한 설정, client 생성, lifecycle, 상태 확인, 인증, 보안, 관측성 기능이다.
 
@@ -198,11 +198,3 @@
 | JWT 사용자 정보, algorithm/claim 오류, JWKS TTL·rotation | FR-9 |
 | logging 설정, 재시도, 구조화 서비스 이벤트 생성 | FR-6 |
 | pytest `integration` marker 선택 계약 | NFR-6, NFR-7 |
-
-## 7. 문서 책임 분리
-
-- [PRD](./prd.md): 목적, 사용자 가치, 제품 목표, 범위, 비목표, 성공 지표
-- 본 SRS: 구현·검증 가능한 기능, 보안·비기능 요구사항, 인수 기준
-- [Configuration Guide](./config.md): 환경변수 값과 validation 세부 규칙
-- [API Reference](./api.md): 공개 API의 시그니처, 반환값, 오류, lifecycle 계약
-- [API Examples](./examples.md): 소비 애플리케이션의 통합 예시
