@@ -36,7 +36,7 @@ uv add git+https://github.com/kyundae-kim/docmesh-py-core.git
 
 ```bash
 uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@main
-uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.2.0
+uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.4.0
 ```
 
 ### 저장소를 직접 열어 작업할 때
