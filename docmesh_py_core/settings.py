@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from .function_logging import log_function_boundary
 from .runtime_plan import Service
 
 
@@ -23,15 +21,20 @@ class DocmeshBaseSettings(BaseSettings):
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False)
 
+    def __init__(self, **values: Any) -> None:
+        if values:
+            raise TypeError(
+                'Service settings must be loaded directly from the process environment'
+            )
+        super().__init__()
+
     @classmethod
-    @log_function_boundary()
     def env_key(cls, field_name: str) -> str:
         prefix = cls.model_config.get('env_prefix', '')
         return f'{prefix}{field_name.upper()}'
 
     @field_validator('*', mode='before')
     @classmethod
-    @log_function_boundary()
     def strip_strings(cls, value: Any) -> Any:
         if isinstance(value, str):
             stripped = value.strip()
@@ -39,7 +42,6 @@ class DocmeshBaseSettings(BaseSettings):
         return value
 
     @classmethod
-    @log_function_boundary()
     def _parse_csv(cls, value: Any) -> list[str]:
         if value is None:
             return []
@@ -54,18 +56,15 @@ class CommonConfig(DocmeshBaseSettings):
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='DOCMESH_')
     env: str = 'development'
-    healthcheck_enabled: bool = True
     security_mode: Literal['development', 'production'] | None = None
     production_aliases: CsvList = Field(default_factory=lambda: ['prod', 'production'])
 
     @field_validator('production_aliases', mode='before')
     @classmethod
-    @log_function_boundary()
     def parse_production_aliases(cls, value: Any) -> list[str]:
         return [alias.lower() for alias in cls._parse_csv(value)]
 
     @property
-    @log_function_boundary()
     def is_production(self) -> bool:
         if self.security_mode is not None:
             return self.security_mode == 'production'
@@ -110,13 +109,11 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
 
     @field_validator('client_redirect_uris', 'client_web_origins', 'realm_roles', 'client_roles', mode='before')
     @classmethod
-    @log_function_boundary()
     def parse_csv_fields(cls, value: Any) -> list[str]:
         return cls._parse_csv(value)
 
     @field_validator('token_grant_type')
     @classmethod
-    @log_function_boundary()
     def validate_token_grant_type(cls, value: str) -> str:
         allowed = {'client_credentials', 'password'}
         if value not in allowed:
@@ -124,14 +121,12 @@ class KeycloakConfig(KeycloakDiscoveryConfig):
         return value
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_client_secret_requirements(self) -> 'KeycloakConfig':
         if not self.client_public and self.client_secret is None:
             raise ValueError('Missing required environment variable: KEYCLOAK_CLIENT_SECRET')
         return self
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_provisioning_auth_mode(self) -> 'KeycloakConfig':
         if self.provisioning_enabled:
             has_service_account = bool(self.admin_client_secret)
@@ -145,43 +140,15 @@ class PostgresConfig(DocmeshBaseSettings):
     """PostgreSQL connection and SQLAlchemy pool configuration."""
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='POSTGRES_')
-    dsn: str | None = None
-    host: str | None = None
+    host: str
     port: int = Field(default=5432, ge=1)
-    db: str | None = None
-    user: str | None = None
-    password: str | None = None
+    db: str
+    user: str
+    password: str = Field(repr=False)
     sslmode: str = 'prefer'
     connect_timeout_seconds: int = Field(default=10, ge=1)
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
-
-    @model_validator(mode='after')
-    @log_function_boundary()
-    def validate_connection_shape(self) -> 'PostgresConfig':
-        if self.dsn:
-            individual_fields = {'host', 'port', 'db', 'user', 'password'}
-            configured_individual_fields = {
-                field_name
-                for field_name in self.model_fields_set.intersection(individual_fields)
-                if getattr(self, field_name) is not None
-            }
-            if configured_individual_fields:
-                raise ValueError(
-                    'POSTGRES_DSN cannot be combined with individual PostgreSQL connection fields'
-                )
-            warnings.warn(
-                'POSTGRES_DSN is deprecated; use POSTGRES_HOST, POSTGRES_PORT, '
-                'POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD instead',
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            return self
-        required_fields = {self.env_key('host'): self.host, self.env_key('db'): self.db, self.env_key('user'): self.user, self.env_key('password'): self.password}
-        missing = [name for name, value in required_fields.items() if value is None]
-        if missing:
-            raise ValueError(f'Missing required environment variables: {", ".join(missing)}')
-        return self
 
 class SqliteConfig(DocmeshBaseSettings):
     """SQLite path, locking, readonly, and WAL configuration."""
@@ -242,7 +209,6 @@ class LangfuseConfig(DocmeshBaseSettings):
     max_retries: int = Field(default=3, ge=0)
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_required_when_enabled(self) -> 'LangfuseConfig':
         if self.environment is None:
             self.environment = CommonConfig().env
@@ -269,12 +235,10 @@ class NatsConfig(DocmeshBaseSettings):
 
     @field_validator('servers', mode='before')
     @classmethod
-    @log_function_boundary()
     def parse_servers(cls, value: Any) -> list[str]:
         return cls._parse_csv(value)
 
     @model_validator(mode='after')
-    @log_function_boundary()
     def validate_auth_modes(self) -> 'NatsConfig':
         if not self.servers:
             raise ValueError('Missing required environment variable: NATS_SERVERS')

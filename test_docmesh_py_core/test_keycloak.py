@@ -18,44 +18,25 @@ from docmesh_py_core.keycloak import (
     KeycloakTokenTemporaryError,
     TokenValidationError,
 )
-from test_docmesh_py_core.conftest import apply_docmesh_env
+from test_docmesh_py_core.conftest import build_settings, keycloak_env, token_response
 
 
 pytestmark = [pytest.mark.unit, pytest.mark.keycloak]
 
 
-def build_keycloak_config(env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return KeycloakConfig()
-
-
 def _config(*, audience: str | None = None):
-    env = {
-        "KEYCLOAK_URL": "https://kc.example.com",
-        "KEYCLOAK_REALM": "docmesh",
-        "KEYCLOAK_CLIENT_ID": "backend",
-        "KEYCLOAK_CLIENT_SECRET": "client-secret",
+    overrides = {
         "KEYCLOAK_TOKEN_GRANT_TYPE": "client_credentials",
         "KEYCLOAK_JWKS_CACHE_TTL_SECONDS": "5",
         "KEYCLOAK_PROVISIONING_ENABLED": "true",
         "KEYCLOAK_PROVISIONING_DRY_RUN": "false",
         "KEYCLOAK_ADMIN_CLIENT_SECRET": "admin-secret",
-        "MINIO_ENDPOINT": "minio.example.com:9000",
-        "MINIO_ACCESS_KEY": "minio-access",
-        "MINIO_SECRET_KEY": "minio-secret",
-        "MILVUS_URI": "http://milvus.example.com:19530",
-        "OLLAMA_HOST": "http://ollama.example.com:11434",
-        "LANGFUSE_HOST": "https://langfuse.example.com",
-        "LANGFUSE_PUBLIC_KEY": "public-key",
-        "LANGFUSE_SECRET_KEY": "secret-key",
-        "NATS_SERVERS": "nats://n1:4222",
         "KEYCLOAK_REALM_ROLES": "reader,writer",
         "KEYCLOAK_CLIENT_ROLES": "admin",
     }
     if audience is not None:
-        env["KEYCLOAK_AUDIENCE"] = audience
-    return build_keycloak_config(env)
+        overrides["KEYCLOAK_AUDIENCE"] = audience
+    return build_settings(KeycloakConfig, keycloak_env(overrides=overrides))
 
 
 def _encode_hs256_jwt(claims: dict[str, object], secret: str) -> str:
@@ -141,14 +122,7 @@ def _encode_rs256_jwt(claims: dict[str, object]) -> tuple[str, dict[str, object]
 
 def test_keycloak_auth_service_fetches_access_token_with_client_credentials():
     http_client = Mock()
-    http_client.post.return_value = {
-        "status_code": 200,
-        "json": {
-            "access_token": "access-token-value",
-            "token_type": "Bearer",
-            "expires_in": 300,
-        },
-    }
+    http_client.post.return_value = token_response()
 
     auth = KeycloakAuthService(_config(), http_client=http_client)
 
@@ -185,14 +159,7 @@ def test_keycloak_auth_service_treats_server_errors_as_temporary():
 
 def test_keycloak_auth_service_accepts_password_grant_credentials_from_function_parameters():
     http_client = Mock()
-    http_client.post.return_value = {
-        "status_code": 200,
-        "json": {
-            "access_token": "password-grant-token",
-            "token_type": "Bearer",
-            "expires_in": 300,
-        },
-    }
+    http_client.post.return_value = token_response("password-grant-token")
     config = _config()
     config.token_grant_type = "password"
     config.token_username = None
@@ -220,10 +187,7 @@ def test_keycloak_auth_service_accepts_password_grant_credentials_from_function_
 
 def test_keycloak_auth_service_falls_back_to_password_grant_config_credentials():
     http_client = Mock()
-    http_client.post.return_value = {
-        "status_code": 200,
-        "json": {"access_token": "token", "token_type": "Bearer", "expires_in": 300},
-    }
+    http_client.post.return_value = token_response("token")
     config = _config()
     config.token_grant_type = "password"
     config.token_username = "config-user"
@@ -236,10 +200,7 @@ def test_keycloak_auth_service_falls_back_to_password_grant_config_credentials()
 
 def test_keycloak_auth_service_function_password_credentials_override_config():
     http_client = Mock()
-    http_client.post.return_value = {
-        "status_code": 200,
-        "json": {"access_token": "token", "token_type": "Bearer", "expires_in": 300},
-    }
+    http_client.post.return_value = token_response("token")
     config = _config()
     config.token_grant_type = "password"
     config.token_username = "config-user"

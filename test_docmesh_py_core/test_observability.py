@@ -6,21 +6,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from docmesh_py_core.config import load_service_configs as _runtime_load_service_configs
 from docmesh_py_core.function_logging import _resolve_log_level, configure_logging, log_function_boundary
 from docmesh_py_core.keycloak import KeycloakAuthService, KeycloakTokenTemporaryError
 from docmesh_py_core.observability import build_service_log_event
 from docmesh_py_core.retry import retry_call
-from test_docmesh_py_core.conftest import apply_docmesh_env
+from test_docmesh_py_core.conftest import keycloak_env, load_test_service_configs, token_response
 
 
 pytestmark = [pytest.mark.unit]
-
-
-def load_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_service_configs(services=services)
 
 
 class _FakeClock:
@@ -40,22 +33,11 @@ class _SleepRecorder:
 
 
 def _settings(*, max_retries: int = 3):
-    return load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
+    return load_test_service_configs(
+        keycloak_env(overrides={
             "KEYCLOAK_TOKEN_GRANT_TYPE": "client_credentials",
             "KEYCLOAK_MAX_RETRIES": str(max_retries),
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_ENABLED": "false",
-            "NATS_SERVERS": "nats://n1:4222",
-        },
+        }),
         services={"keycloak"},
     )
 
@@ -114,14 +96,7 @@ def test_keycloak_auth_service_retries_temporary_token_failures_and_logs_events(
             "status_code": 503,
             "json": {"error_description": "client_secret second-secret"},
         },
-        {
-            "status_code": 200,
-            "json": {
-                "access_token": "access-token-value",
-                "token_type": "Bearer",
-                "expires_in": 300,
-            },
-        },
+        token_response(),
     ]
     logger = logging.getLogger("docmesh_py_core.tests")
     event_logger = Mock()

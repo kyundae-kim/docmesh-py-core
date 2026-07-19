@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Iterable
 
 from .errors import InvalidRuntimePlanError, UnknownServiceError
 
@@ -51,6 +50,13 @@ class ServiceSelection:
     required: bool = False
 
 
+class StartupFailureMode(StrEnum):
+    """Action taken after startup healthcheck attempts are exhausted."""
+
+    FAIL = "fail"
+    REPORT = "report"
+
+
 @dataclass(frozen=True)
 class HealthcheckPolicy:
     """Startup and timeout policy applied by asynchronous runtime assembly."""
@@ -59,8 +65,12 @@ class HealthcheckPolicy:
     parallel: bool = False
     timeout_seconds: float | None = None
     overall_timeout_seconds: float | None = None
+    failure_mode: StartupFailureMode = StartupFailureMode.FAIL
+    attempts: int = 1
+    retry_delay_seconds: float = 0
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, 'failure_mode', StartupFailureMode(self.failure_mode))
         for name, value in (
             ("timeout_seconds", self.timeout_seconds),
             ("overall_timeout_seconds", self.overall_timeout_seconds),
@@ -71,6 +81,18 @@ class HealthcheckPolicy:
                     reason_code="invalid_healthcheck_timeout",
                     remediation=f"Set {name} to a positive number or None",
                 )
+        if self.attempts < 1:
+            raise InvalidRuntimePlanError(
+                "attempts must be at least one",
+                reason_code="invalid_healthcheck_attempts",
+                remediation="Set attempts to one or more",
+            )
+        if self.retry_delay_seconds < 0:
+            raise InvalidRuntimePlanError(
+                "retry_delay_seconds cannot be negative",
+                reason_code="invalid_healthcheck_retry_delay",
+                remediation="Set retry_delay_seconds to zero or more",
+            )
 
 
 @dataclass(frozen=True)
@@ -139,33 +161,3 @@ class RuntimePlan:
     def alternative_groups(self) -> tuple[frozenset[Service], ...]:
         """Return normalized one-of policy groups for introspection."""
         return tuple(frozenset(group) for group in self.one_of)
-
-    @classmethod
-    def from_legacy(
-        cls,
-        *,
-        services: Iterable[Service | str] | None,
-        required: Iterable[Service | str] | None = None,
-        one_of: Iterable[Iterable[Service | str]] = (),
-        healthcheck: HealthcheckPolicy | None = None,
-    ) -> RuntimePlan:
-        """Convert the existing string/set parameters into a typed runtime plan."""
-        selected = tuple(Service.parse(item) for item in (services or tuple(Service)))
-        required_services = frozenset(Service.parse(item) for item in (required or ()))
-        missing = required_services.difference(selected)
-        if missing:
-            names = ", ".join(sorted(item.value for item in missing))
-            raise InvalidRuntimePlanError(
-                f"Required services are not selected: {names}",
-                reason_code="required_service_not_selected",
-                remediation="Include every required service in services",
-            )
-        selections = tuple(
-            ServiceSelection(service, required=service in required_services)
-            for service in selected
-        )
-        return cls(
-            services=selections,
-            one_of=tuple(tuple(Service.parse(item) for item in group) for group in one_of),
-            healthcheck=healthcheck or HealthcheckPolicy(),
-        )

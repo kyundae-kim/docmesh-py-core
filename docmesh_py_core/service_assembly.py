@@ -1,34 +1,23 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import Any, TypeVar
-import warnings
+import asyncio
+from collections.abc import Mapping
+from typing import Any
+
 
 from .config import (
     ConfigError, ConfigIssue, load_available_service_configs, validate_service_requirements,
 )
 from .function_logging import log_function_boundary
-from .runtime_plan import HealthcheckPolicy, InvalidRuntimePlanError, RuntimePlan, Service
+from .health import HealthCheckError
+from .runtime_plan import HealthcheckPolicy, RuntimePlan, Service, StartupFailureMode
 from .service_catalog import SERVICE_CATALOG, ServiceDescriptor
-from .service_clients import HealthCheck, ServiceClientWrapper
+from .service_clients import ServiceClientWrapper
 from .service_containers import (
     ServiceBundle, ServiceCloseError, ServiceRuntime, async_close_service_clients,
     close_service_clients,
 )
 from .service_factories import create_postgres_client, create_sqlite_client
-
-
-ValueT = TypeVar("ValueT")
-
-
-def _normalize_service_mapping(
-    values: Mapping[Service | str, ValueT] | None,
-) -> dict[Service, ValueT]:
-    """Normalize service-keyed extension hooks at the public API boundary."""
-    return {
-        Service.parse(service): value
-        for service, value in (values or {}).items()
-    }
 
 
 def _create_service_client(
@@ -37,11 +26,8 @@ def _create_service_client(
     config: Any,
     *,
     engine_options: Mapping[str, Mapping[str, Any]],
-    factory_overrides: Mapping[Service, Callable[[Any], Any]],
 ) -> Any:
     """Create one selected client through the shared assembly path."""
-    if service in factory_overrides:
-        return factory_overrides[service](config)
     if service == Service.POSTGRES:
         return create_postgres_client(
             config,
@@ -55,61 +41,36 @@ def _create_service_client(
     return descriptor.factory(config)
 
 
+def _populate_service_clients(
+    configs: Any, selected_services: frozenset[Service],
+    engine_options: Mapping[str, Mapping[str, Any]], clients: dict[Any, Any],
+    *, names_as_keys: bool = False,
+) -> None:
+    """Create selected clients while preserving partial state for rollback."""
+    for service, descriptor in SERVICE_CATALOG.items():
+        if service in selected_services:
+            client = _create_service_client(
+                service, descriptor, getattr(configs, service.value),
+                engine_options=engine_options,
+            )
+            if client is not None:
+                clients[service.value if names_as_keys else service] = client
+
+
 @log_function_boundary()
 async def assemble_service_runtime(
-    env: Mapping[str, str],
     *,
-    plan: RuntimePlan | None = None,
-    services: set[str] | None = None,
-    required: set[str] | None = None,
-    one_of: tuple[set[str], ...] = (),
+    plan: RuntimePlan,
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
-    factory_overrides: Mapping[Service | str, Callable[[Any], Any]] | None = None,
-    check_on_startup: bool = False,
-    parallel_healthchecks: bool = False,
-    healthcheck_timeout_seconds: float | None = None,
-    overall_healthcheck_timeout_seconds: float | None = None,
 ) -> ServiceRuntime:
-    """Assemble selected clients; legacy selection arguments are deprecated."""
-    if plan is not None and (
-        services is not None
-        or required is not None
-        or one_of
-        or check_on_startup
-        or parallel_healthchecks
-        or healthcheck_timeout_seconds is not None
-        or overall_healthcheck_timeout_seconds is not None
-    ):
-        raise InvalidRuntimePlanError(
-            'Runtime plan cannot be combined with legacy selection or health arguments',
-            reason_code='mixed_runtime_plan_arguments',
-            remediation='Pass plan or legacy arguments, not both',
-        )
-    if plan is None:
-        warnings.warn(
-            'Legacy assemble_service_runtime() arguments are deprecated and will '
-            'be removed in v0.4.0; pass a RuntimePlan via plan= instead',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    resolved_plan = plan or RuntimePlan.from_legacy(
-        services=services,
-        required=required,
-        one_of=one_of,
-        healthcheck=HealthcheckPolicy(
-            on_startup=check_on_startup,
-            parallel=parallel_healthchecks,
-            timeout_seconds=healthcheck_timeout_seconds,
-            overall_timeout_seconds=overall_healthcheck_timeout_seconds,
-        ),
-    )
-    service_names = {service.value for service in resolved_plan.selected_services}
-    required_names = {service.value for service in resolved_plan.required_services}
+    """Assemble selected clients according to a typed runtime plan."""
+    service_names = {service.value for service in plan.selected_services}
+    required_names = {service.value for service in plan.required_services}
     alternative_names = tuple(
         {service.value for service in group}
-        for group in resolved_plan.alternative_groups
+        for group in plan.alternative_groups
     )
-    configs = load_available_service_configs(env, services=service_names)
+    configs = load_available_service_configs(services=service_names)
     selected_names = validate_service_requirements(
         configs,
         required=required_names,
@@ -117,22 +78,9 @@ async def assemble_service_runtime(
     )
     selected_services = frozenset(Service.parse(service) for service in selected_names)
     options = engine_options or {}
-    overrides = _normalize_service_mapping(factory_overrides)
     clients: dict[Service, Any] = {}
     try:
-        for service, descriptor in SERVICE_CATALOG.items():
-            if service not in selected_services:
-                continue
-            config = getattr(configs, service.value)
-            client = _create_service_client(
-                service,
-                descriptor,
-                config,
-                engine_options=options,
-                factory_overrides=overrides,
-            )
-            if client is not None:
-                clients[service] = client
+        _populate_service_clients(configs, selected_services, options, clients)
     except Exception as exc:
         try:
             await async_close_service_clients(clients.values())
@@ -143,37 +91,53 @@ async def assemble_service_runtime(
         configs=configs,
         clients=clients,
         selected_services=selected_services,
-        required_services=resolved_plan.required_services,
+        required_services=plan.required_services,
     )
-    if resolved_plan.healthcheck.on_startup:
+    if plan.healthcheck.on_startup:
         try:
-            await runtime.check(
-                parallel=resolved_plan.healthcheck.parallel,
-                timeout_seconds=resolved_plan.healthcheck.timeout_seconds,
-                overall_timeout_seconds=resolved_plan.healthcheck.overall_timeout_seconds,
-            )
+            await _run_startup_healthcheck(runtime, plan.healthcheck)
         except BaseException:
             await runtime.close()
             raise
     return runtime
 
 
+async def _run_startup_healthcheck(
+    runtime: ServiceRuntime,
+    policy: HealthcheckPolicy,
+) -> None:
+    """Apply retry and exhausted-failure behavior to startup healthchecks."""
+    for attempt in range(policy.attempts):
+        try:
+            runtime.startup_healthcheck_result = await runtime.check(
+                parallel=policy.parallel,
+                timeout_seconds=policy.timeout_seconds,
+                overall_timeout_seconds=policy.overall_timeout_seconds,
+            )
+            return
+        except HealthCheckError as exc:
+            runtime.startup_healthcheck_result = exc.result
+            if attempt + 1 < policy.attempts:
+                if policy.retry_delay_seconds:
+                    await asyncio.sleep(policy.retry_delay_seconds)
+                continue
+            if policy.failure_mode == StartupFailureMode.REPORT:
+                return
+            raise
+
+
 @log_function_boundary()
 def assemble_services(
-    env: Mapping[str, str],
     *,
     services: set[str] | None = None,
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
     engine_options: Mapping[str, Mapping[str, Any]] | None = None,
-    factory_overrides: Mapping[Service | str, Callable[[Any], ServiceClientWrapper[Any] | None]] | None = None,
-    healthcheck_overrides: Mapping[Service | str, HealthCheck] | None = None,
-    lifecycle_hook: Callable[[str, ServiceClientWrapper[Any]], None] | None = None,
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
 ) -> ServiceBundle:
     """Assemble synchronous services and own their health and shutdown lifecycle."""
-    configs = load_available_service_configs(env, services=services)
+    configs = load_available_service_configs(services=services)
     selected_names = validate_service_requirements(configs, required=required, one_of=one_of)
     selected_services = frozenset(Service.parse(service) for service in selected_names)
     unsupported = [
@@ -191,28 +155,11 @@ def assemble_services(
         )
         raise ConfigError(issue.reason, issues=(issue,))
     options = engine_options or {}
-    overrides = _normalize_service_mapping(factory_overrides)
-    healthchecks = _normalize_service_mapping(healthcheck_overrides)
     clients: dict[str, ServiceClientWrapper[Any]] = {}
     try:
-        for service, descriptor in SERVICE_CATALOG.items():
-            service_name = service.value
-            if service not in selected_services:
-                continue
-            config = getattr(configs, service_name)
-            client: ServiceClientWrapper[Any] | None = _create_service_client(
-                service,
-                descriptor,
-                config,
-                engine_options=options,
-                factory_overrides=overrides,
-            )
-            if client is not None:
-                if service in healthchecks:
-                    client.healthcheck = healthchecks[service]
-                clients[service_name] = client
-                if lifecycle_hook is not None:
-                    lifecycle_hook(service_name, client)
+        _populate_service_clients(
+            configs, selected_services, options, clients, names_as_keys=True,
+        )
     except Exception as exc:
         try:
             close_service_clients(clients.values())

@@ -113,7 +113,6 @@ class _UrllibKeycloakHttpClient:
 
 class KeycloakProvisioner:
 
-    @log_function_boundary()
     def __init__(self, config: KeycloakConfig, *, admin_client: KeycloakAdminClient) -> None:
         self.config = config
         self.admin_client = admin_client
@@ -144,7 +143,6 @@ class KeycloakProvisioner:
 
 class KeycloakAuthService:
 
-    @log_function_boundary()
     def __init__(self, config: KeycloakConfig, *, http_client: KeycloakHttpClient | None=None, verification_key: str | None=None, allowed_algorithms: list[str] | None=None, logger: logging.Logger | None=None, event_logger: callable | None=None, timer: callable=time.perf_counter, sleep: callable=time.sleep, current_time: callable=time.time) -> None:
         self.config = config
         self.http_client = http_client or _UrllibKeycloakHttpClient()
@@ -177,7 +175,6 @@ class KeycloakAuthService:
         max_attempts = config.max_retries + 1
         attempt_index = 0
 
-        @log_function_boundary()
         def _request_token() -> AccessTokenResult:
             nonlocal attempt_index
             start = self.timer()
@@ -213,21 +210,17 @@ class KeycloakAuthService:
         return AuthenticatedUser(sub=str(subject), preferred_username=_optional_str(claims.get('preferred_username')), email=_optional_str(claims.get('email')), given_name=_optional_str(claims.get('given_name')), family_name=_optional_str(claims.get('family_name')), name=_optional_str(claims.get('name')), realm_roles=realm_roles, client_roles=client_roles, claims=claims)
 
     @property
-    @log_function_boundary()
     def issuer(self) -> str:
         return f"{self.config.url.rstrip('/')}/realms/{self.config.realm}"
 
     @property
-    @log_function_boundary()
     def token_endpoint(self) -> str:
         return f'{self.issuer}/protocol/openid-connect/token'
 
     @property
-    @log_function_boundary()
     def jwks_endpoint(self) -> str:
         return f'{self.issuer}/protocol/openid-connect/certs'
 
-    @log_function_boundary()
     def _decode_and_validate_jwt(self, token: str) -> dict[str, Any]:
         try:
             header = jwt.get_unverified_header(token)
@@ -270,7 +263,6 @@ class KeycloakAuthService:
             raise TokenValidationError('JWT is malformed')
         return claims
 
-    @log_function_boundary()
     def _resolve_verification_key(self, header: dict[str, Any]) -> Any:
         algorithm = header.get('alg')
         if algorithm == 'HS256':
@@ -281,12 +273,10 @@ class KeycloakAuthService:
             return self._select_rs256_verification_key(header)
         raise TokenValidationError(f'Unsupported JWT algorithm: {algorithm}')
 
-    @log_function_boundary()
     def _select_rs256_verification_key(self, header: dict[str, Any]) -> Any:
         jwk = self._select_jwk(header)
         return self._build_public_key_from_jwk(jwk)
 
-    @log_function_boundary()
     def _select_jwk(self, header: dict[str, Any]) -> dict[str, Any]:
         kid = header.get('kid')
         if not kid:
@@ -294,7 +284,6 @@ class KeycloakAuthService:
         jwks = self._get_jwks()
         return self._find_jwk(jwks, kid)
 
-    @log_function_boundary()
     def _get_jwks(self, *, force_refresh: bool=False) -> dict[str, Any]:
         ttl_seconds = self.config.jwks_cache_ttl_seconds
         if not force_refresh and self._jwks_cache is not None:
@@ -312,14 +301,12 @@ class KeycloakAuthService:
         self._jwks_cache_loaded_at = self.current_time()
         return body
 
-    @log_function_boundary()
     def _refresh_verification_key(self, header: dict[str, Any]) -> Any | None:
         refreshed_jwk = self._refresh_jwk_for_header(header)
         if refreshed_jwk is None:
             return None
         return self._build_public_key_from_jwk(refreshed_jwk)
 
-    @log_function_boundary()
     def _refresh_jwk_for_header(self, header: dict[str, Any]) -> dict[str, Any] | None:
         kid = header.get('kid')
         if not kid:
@@ -329,7 +316,6 @@ class KeycloakAuthService:
         refreshed_jwks = self._get_jwks(force_refresh=True)
         return self._find_jwk(refreshed_jwks, kid)
 
-    @log_function_boundary()
     def _find_jwk(self, jwks: dict[str, Any], kid: Any) -> dict[str, Any]:
         keys = jwks.get('keys')
         if not isinstance(keys, list):
@@ -339,14 +325,12 @@ class KeycloakAuthService:
                 return candidate
         raise TokenValidationError(f'No JWKS key found for kid: {kid}')
 
-    @log_function_boundary()
     def _build_public_key_from_jwk(self, jwk: dict[str, Any]) -> Any:
         try:
             return algorithms.RSAAlgorithm.from_jwk(json.dumps(jwk))
         except Exception as exc:
             raise TokenValidationError('JWKS RSA key is invalid') from exc
 
-    @log_function_boundary()
     def _build_decode_kwargs(self) -> dict[str, Any]:
         kwargs: dict[str, Any] = {'issuer': self.issuer, 'options': {'require': ['exp']}}
         expected_audience = self.config.audience
@@ -356,7 +340,6 @@ class KeycloakAuthService:
             kwargs['options']['verify_aud'] = False
         return kwargs
 
-    @log_function_boundary()
     def _map_invalid_token_error(self, exc: InvalidTokenError) -> TokenValidationError:
         detail = str(exc)
         if detail == 'Signature verification failed':
@@ -376,7 +359,6 @@ class KeycloakAuthService:
             return TokenValidationError('JWT has expired')
         return TokenValidationError(detail or 'JWT is malformed')
 
-    @log_function_boundary()
     def _parse_token_response(self, response: dict[str, Any]) -> AccessTokenResult:
         status_code = int(response.get('status_code', 0))
         body = response.get('json')
@@ -396,23 +378,19 @@ class KeycloakAuthService:
             raise KeycloakTokenTemporaryError(description)
         raise KeycloakTokenError(description)
 
-    @log_function_boundary()
     def _emit_token_event(self, *, outcome: str, retry_count: int, latency_ms: int, error: str | None=None) -> None:
         event = build_service_log_event(service='keycloak', operation='fetch_access_token', outcome=outcome, host=self.config.url, latency_ms=latency_ms, retry_count=retry_count, error=error)
         self.event_logger(event)
 
-    @log_function_boundary()
     def _default_event_logger(self, event: dict[str, Any]) -> None:
         self.logger.info('service_event', extra={'service_event': event})
 
-@log_function_boundary()
 def _strip_bearer_prefix(token: str) -> str:
     stripped = token.strip()
     if stripped.lower().startswith('bearer '):
         return stripped[7:].strip()
     return stripped
 
-@log_function_boundary()
 def _build_ssl_context(url: str, verify_ssl: bool) -> ssl.SSLContext | None:
     if not url.startswith('https://'):
         return None
@@ -422,22 +400,18 @@ def _build_ssl_context(url: str, verify_ssl: bool) -> ssl.SSLContext | None:
         context.verify_mode = ssl.CERT_NONE
     return context
 
-@log_function_boundary()
 def _normalize_roles(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item) for item in value]
 
-@log_function_boundary()
 def _optional_str(value: Any) -> str | None:
     return str(value) if value is not None else None
 
-@log_function_boundary()
 def _mask_error_detail(detail: Any) -> str:
     masked = mask_sensitive_value(str(detail)) if detail is not None else None
     return masked or '***'
 
-@log_function_boundary()
 def _safe_json_loads(text: str) -> dict[str, Any] | None:
     try:
         parsed = json.loads(text)

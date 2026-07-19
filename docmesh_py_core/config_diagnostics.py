@@ -1,59 +1,42 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import warnings
+import os
 from typing import Literal
 
 from .config_errors import (
     ConfigError, ConfigIssue, EnvironmentDiagnosis, ServiceConfigurationDiagnosis,
 )
 from .config_loading import (
-    ServiceConfigs, _load_settings, _normalize_requested_services, _service_is_present,
+    ServiceConfigs, _load_runtime_settings, _normalize_requested_services, _service_is_present,
+    runtime_security_issues,
 )
 from .function_logging import log_function_boundary
 from .runtime_plan import RuntimePlan, Service
-from .settings import CommonConfig, MinioConfig, SERVICE_CONFIG_TYPES, SUPPORTED_SERVICES
+from .settings import (
+    CommonConfig, DocmeshBaseSettings, KeycloakConfig, MilvusConfig, MinioConfig,
+    SERVICE_CONFIG_TYPES, SUPPORTED_SERVICES,
+)
 
 
 @log_function_boundary()
 def diagnose_services(
-    env: Mapping[str, str],
     *,
-    plan: RuntimePlan | None = None,
-    services: set[str] | None = None,
-    required: set[str] | None = None,
-    one_of: tuple[set[str], ...] = (),
+    plan: RuntimePlan,
     selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
 ) -> EnvironmentDiagnosis:
-    """Diagnose configuration; legacy selection arguments are deprecated."""
+    """Diagnose process-environment configuration for a typed runtime plan."""
+    env = os.environ
     if selection_mode not in {'auto', 'explicit', 'strict'}:
         raise ConfigError(f'Unsupported selection mode: {selection_mode}')
 
-    if plan is not None:
-        if services is not None or required is not None or one_of:
-            raise ConfigError(
-                'Runtime plan cannot be combined with legacy selection arguments',
-                issues=(ConfigIssue(
-                    service='services',
-                    env_key=None,
-                    reason='Runtime plan cannot be combined with legacy selection arguments',
-                    error_type='mixed_runtime_plan_arguments',
-                    remediation='Pass plan or services/required/one_of, not both',
-                ),),
-            )
-        services = {service.value for service in plan.selected_services}
-        required = {service.value for service in plan.required_services}
-        one_of = tuple({service.value for service in group} for group in plan.alternative_groups)
-    else:
-        warnings.warn(
-            'Legacy diagnose_services() arguments are deprecated and will be '
-            'removed in v0.4.0; pass a RuntimePlan via plan= instead',
-            DeprecationWarning,
-            stacklevel=2,
-        )
+    services = {service.value for service in plan.selected_services}
+    required = {service.value for service in plan.required_services}
+    one_of = tuple({service.value for service in group} for group in plan.alternative_groups)
 
     candidate_services = _normalize_requested_services(services)
     diagnoses: dict[str, ServiceConfigurationDiagnosis] = {}
+    loaded_configs: dict[str, DocmeshBaseSettings] = {}
     issues: list[ConfigIssue] = []
     selected_services: set[str] = set()
     for service in sorted(candidate_services):
@@ -62,7 +45,7 @@ def diagnose_services(
             diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='absent')
             continue
         try:
-            _load_settings(settings_cls, env)
+            loaded_config = _load_runtime_settings(settings_cls)
         except ConfigError as exc:
             state: Literal['partial', 'invalid'] = (
                 'partial'
@@ -76,50 +59,52 @@ def diagnose_services(
             )
             issues.extend(exc.issues)
             continue
-        diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='complete')
+        diagnoses[service] = ServiceConfigurationDiagnosis(
+            service=service,
+            state='complete',
+            applied_defaults=_applied_defaults(loaded_config),
+        )
+        loaded_configs[service] = loaded_config
         selected_services.add(service)
 
     required_services = _normalize_requested_services(required or set())
     alternative_groups = tuple(_normalize_requested_services(group) for group in one_of)
-    for service in sorted(required_services.difference(selected_services)):
-        issues.append(ConfigIssue(
-            service=service,
-            env_key=None,
-            reason=f'Required service is not configured: {service}',
-            error_type='missing_required_service',
-            remediation=f'Configure the {service} service',
-        ))
-    for group in alternative_groups:
-        if not group:
-            raise ConfigError('Service alternative group cannot be empty')
-        configured = selected_services.intersection(group)
-        if not configured:
-            names = ', '.join(sorted(group))
-            issues.append(ConfigIssue(
-                service='services',
-                env_key=None,
-                reason=f'At least one service must be configured: {names}',
-                error_type='missing_service_alternative',
-                remediation=f'Configure one of: {names}',
-            ))
-        elif selection_mode == 'strict' and len(configured) > 1:
-            names = ', '.join(sorted(configured))
-            issues.append(ConfigIssue(
-                service='services',
-                env_key=None,
-                reason=f'Ambiguous service alternative configuration: {names}',
-                error_type='ambiguous_service_alternative',
-                remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
-            ))
-    common = _load_settings(CommonConfig, env)
+    issues.extend(_requirement_issues(
+        selected_services,
+        required_services,
+        alternative_groups,
+        reject_ambiguous=selection_mode == 'strict',
+    ))
+    common = _load_runtime_settings(CommonConfig)
     if common.is_production:
         issues.extend(_production_placeholder_issues(env, selected_services))
+        keycloak = loaded_configs.get('keycloak')
+        minio = loaded_configs.get('minio')
+        milvus = loaded_configs.get('milvus')
+        issues.extend(runtime_security_issues(
+            common,
+            keycloak=keycloak if isinstance(keycloak, KeycloakConfig) else None,
+            minio=minio if isinstance(minio, MinioConfig) else None,
+            milvus=milvus if isinstance(milvus, MilvusConfig) else None,
+        ))
 
     return EnvironmentDiagnosis(
         services=diagnoses,
         selected_services=frozenset(selected_services),
         issues=tuple(issues),
     )
+
+
+def _applied_defaults(config: DocmeshBaseSettings) -> dict[str, object]:
+    """Return non-secret values supplied by model defaults rather than the environment."""
+    defaults: dict[str, object] = {}
+    for field_name, field_info in type(config).model_fields.items():
+        if field_name in config.model_fields_set or not field_info.repr:
+            continue
+        value = getattr(config, field_name)
+        if value is not None:
+            defaults[type(config).env_key(field_name)] = value
+    return defaults
 
 
 def _production_placeholder_issues(
@@ -154,6 +139,49 @@ def _production_placeholder_issues(
     return tuple(issues)
 
 
+def _requirement_issues(
+    configured: set[str] | frozenset[str],
+    required: set[str],
+    alternative_groups: tuple[set[str], ...],
+    *,
+    reject_ambiguous: bool = False,
+) -> tuple[ConfigIssue, ...]:
+    """Return deterministic required-service and alternative-group issues."""
+    issues = [
+        ConfigIssue(
+            service=service,
+            env_key=None,
+            reason=f'Required service is not configured: {service}',
+            error_type='missing_required_service',
+            remediation=f'Configure the {service} service',
+        )
+        for service in sorted(required.difference(configured))
+    ]
+    for group in alternative_groups:
+        if not group:
+            raise ConfigError('Service alternative group cannot be empty')
+        selected = configured.intersection(group)
+        if not selected:
+            names = ', '.join(sorted(group))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'At least one service must be configured: {names}',
+                error_type='missing_service_alternative',
+                remediation=f'Configure one of: {names}',
+            ))
+        elif reject_ambiguous and len(selected) > 1:
+            names = ', '.join(sorted(selected))
+            issues.append(ConfigIssue(
+                service='services',
+                env_key=None,
+                reason=f'Ambiguous service alternative configuration: {names}',
+                error_type='ambiguous_service_alternative',
+                remediation=f'Configure exactly one of: {", ".join(sorted(group))}',
+            ))
+    return tuple(issues)
+
+
 def validate_service_requirements(
     configs: ServiceConfigs,
     *,
@@ -167,29 +195,9 @@ def validate_service_requirements(
         service for service in SUPPORTED_SERVICES
         if getattr(configs, service) is not None
     )
-    issues: list[ConfigIssue] = []
-    for service in sorted(required_services.difference(configured)):
-        issues.append(ConfigIssue(
-            service=service,
-            env_key=None,
-            reason=f'Required service is not configured: {service}',
-            error_type='missing_required_service',
-            remediation=f'Configure the {service} service',
-        ))
-    for group in alternative_groups:
-        if not group:
-            raise ConfigError('Service alternative group cannot be empty')
-        if configured.isdisjoint(group):
-            names = ', '.join(sorted(group))
-            issues.append(ConfigIssue(
-                service='services',
-                env_key=None,
-                reason=f'At least one service must be configured: {names}',
-                error_type='missing_service_alternative',
-                remediation=f'Configure one of: {names}',
-            ))
+    issues = _requirement_issues(configured, required_services, alternative_groups)
     if issues:
-        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=tuple(issues))
+        raise ConfigError('\n'.join(issue.reason for issue in issues), issues=issues)
     return configured
 
 

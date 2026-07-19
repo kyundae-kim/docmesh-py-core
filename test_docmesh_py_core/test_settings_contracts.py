@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import partial
+import inspect
 
 import pytest
 from pydantic import ValidationError
@@ -15,11 +16,21 @@ from docmesh_py_core.config import (
     NatsConfig,
     PostgresConfig,
     SqliteConfig,
-    load_service_configs as _runtime_load_service_configs,
+)
+from docmesh_py_core.config_diagnostics import diagnose_services as runtime_diagnose_services
+from docmesh_py_core.config_loading import (
+    load_available_service_configs as runtime_load_available_service_configs,
+    load_service_configs as runtime_load_service_configs,
+)
+from docmesh_py_core.service_assembly import (
+    assemble_service_runtime as runtime_assemble_service_runtime,
+    assemble_services as runtime_assemble_services,
 )
 from test_docmesh_py_core.conftest import (
     build_settings,
     load_test_service_configs as load_service_configs,
+    load_test_service_configs as _runtime_load_service_configs,
+    service_env,
 )
 
 
@@ -31,12 +42,43 @@ build_keycloak_discovery_config = partial(build_settings, KeycloakDiscoveryConfi
 build_langfuse_config = partial(build_settings, LangfuseConfig)
 
 
+def test_service_env_returns_fresh_targeted_mappings():
+    sqlite = service_env("sqlite", overrides={"SQLITE_READONLY": "true"})
+    sqlite["SQLITE_PATH"] = "changed.db"
+
+    fresh_sqlite = service_env("sqlite")
+
+    assert sqlite == {"SQLITE_PATH": "changed.db", "SQLITE_READONLY": "true"}
+    assert fresh_sqlite == {"SQLITE_PATH": ":memory:"}
+
+
+@pytest.mark.parametrize(
+    "loader",
+    (
+        runtime_load_service_configs,
+        runtime_load_available_service_configs,
+        runtime_diagnose_services,
+        runtime_assemble_services,
+        runtime_assemble_service_runtime,
+    ),
+)
+def test_connection_configuration_apis_do_not_accept_environment_mappings(loader):
+    assert "env" not in inspect.signature(loader).parameters
+
+
+def test_settings_models_reject_individual_connection_arguments(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("SQLITE_PATH", ":memory:")
+
+    with pytest.raises(TypeError, match="process environment"):
+        SqliteConfig(path="caller-supplied.db")
+
+
 def test_common_config_defaults():
     config = build_common_config({})
 
     assert isinstance(config, CommonConfig)
     assert config.env == "development"
-    assert config.healthcheck_enabled is True
+    assert "healthcheck_enabled" not in CommonConfig.model_fields
 
 
 def test_common_config_supports_explicit_security_mode_and_production_aliases():
@@ -57,89 +99,30 @@ def test_common_config_supports_explicit_security_mode_and_production_aliases():
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("true", True),
-        ("1", True),
-        ("yes", True),
-        ("on", True),
-        ("false", False),
-        ("0", False),
-        ("no", False),
-        ("off", False),
-    ],
+    ("service", "expected_env_key"),
+    (
+        ("postgres", "POSTGRES_HOST"),
+        ("sqlite", "SQLITE_PATH"),
+        ("langfuse", "LANGFUSE_HOST"),
+    ),
 )
-def test_common_config_accepts_documented_boolean_environment_spellings(raw: str, expected: bool):
-    settings = _runtime_load_service_configs(
-        {"DOCMESH_HEALTHCHECK_ENABLED": raw},
-        services=set(),
-    )
-
-    assert settings.common.healthcheck_enabled is expected
-
-
-@pytest.mark.parametrize("raw", [0, 0.0, b"false"])
-def test_direct_boolean_fields_preserve_pydantic_coercion(raw: object):
-    config = CommonConfig.model_validate({"healthcheck_enabled": raw})
-
-    assert config.healthcheck_enabled is False
-
-
-def test_postgres_config_raises_when_required_env_is_missing():
+def test_service_config_raises_when_required_env_is_missing(
+    service: str,
+    expected_env_key: str,
+):
     with pytest.raises(ConfigError) as exc_info:
-        load_service_configs({}, services={"postgres"})
+        load_service_configs({}, services={service})
 
-    assert "POSTGRES_HOST" in str(exc_info.value)
-
-
-def test_direct_postgres_config_warns_when_loading_deprecated_dsn():
-    with pytest.warns(DeprecationWarning, match="POSTGRES_DSN is deprecated; use POSTGRES_HOST"):
-        config = build_postgres_config({"POSTGRES_DSN": "postgresql://legacy:***@db.example.com:5432/app"})
-
-    assert config.dsn == "postgresql://legacy:***@db.example.com:5432/app"
-    assert config.port == 5432
+    assert expected_env_key in str(exc_info.value)
 
 
-def test_postgres_config_allows_deprecated_dsn_with_blank_individual_fields():
-    with pytest.warns(DeprecationWarning):
-        config = build_postgres_config(
-            {
-                "POSTGRES_DSN": "postgresql://legacy:password@db.example.com:5432/app",
-                "POSTGRES_HOST": "",
-                "POSTGRES_DB": "",
-                "POSTGRES_USER": "",
-                "POSTGRES_PASSWORD": "",
-            }
-        )
+def test_postgres_config_no_longer_supports_dsn():
+    assert "dsn" not in PostgresConfig.model_fields
 
-    assert config.host is None
-
-
-@pytest.mark.parametrize(
-    ("env_key", "value"),
-    [
-        ("POSTGRES_HOST", "db.example.com"),
-        ("POSTGRES_PORT", "5433"),
-        ("POSTGRES_DB", "other"),
-        ("POSTGRES_USER", "other-user"),
-        ("POSTGRES_PASSWORD", "other-password"),
-    ],
-)
-def test_postgres_config_rejects_dsn_combined_with_individual_connection_fields(env_key: str, value: str):
-    with pytest.raises(ValidationError, match="POSTGRES_DSN cannot be combined with individual PostgreSQL connection fields"):
+    with pytest.raises(ValidationError, match="host"):
         build_postgres_config(
-            {
-                "POSTGRES_DSN": "postgresql://conflict:password@db.example.com:5432/app",
-                env_key: value,
-            }
+            {"POSTGRES_DSN": "postgresql://legacy:***@db.example.com:5432/app"}
         )
-
-
-def test_sqlite_config_raises_when_required_env_is_missing():
-    with pytest.raises(ConfigError) as exc_info:
-        load_service_configs({}, services={"sqlite"})
-
-    assert "SQLITE_PATH" in str(exc_info.value)
 
 
 def test_direct_keycloak_config_raises_validation_error_when_missing_required_env():
@@ -190,13 +173,6 @@ def test_langfuse_config_inherits_docmesh_env_when_environment_is_unset():
     assert config.environment == "integration"
 
 
-def test_langfuse_config_raises_when_required_env_is_missing():
-    with pytest.raises(ConfigError) as exc_info:
-        load_service_configs({}, services={"langfuse"})
-
-    assert "LANGFUSE_HOST" in str(exc_info.value)
-
-
 def test_langfuse_config_defaults_environment_to_development():
     config = build_langfuse_config({"LANGFUSE_ENABLED": "false"})
 
@@ -205,30 +181,14 @@ def test_langfuse_config_defaults_environment_to_development():
 
 def test_load_settings_parses_required_services_and_defaults():
     settings = load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASSWORD": "password",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_HOST": "https://langfuse.example.com",
-            "LANGFUSE_PUBLIC_KEY": "public-key",
-            "LANGFUSE_SECRET_KEY": "secret-key",
-            "NATS_SERVERS": "nats://n1:4222, nats://n2:4222",
-        }
+        service_env(
+            "keycloak", "postgres", "sqlite", "minio", "milvus", "ollama",
+            "langfuse", "nats",
+            overrides={"NATS_SERVERS": "nats://n1:4222, nats://n2:4222"},
+        )
     )
 
     assert settings.common.env == "development"
-    assert settings.common.healthcheck_enabled is True
     assert isinstance(settings.keycloak, KeycloakConfig)
     assert settings.keycloak.verify_ssl is True
     assert isinstance(settings.postgres, PostgresConfig)
@@ -246,109 +206,41 @@ def test_load_settings_parses_required_services_and_defaults():
 def test_load_settings_rejects_blank_required_values():
     with pytest.raises(ConfigError) as exc_info:
         load_service_configs(
-            {
-                "KEYCLOAK_URL": "   ",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "POSTGRES_HOST": "db.example.com",
-                "POSTGRES_DB": "app",
-                "POSTGRES_USER": "user",
-                "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
-                "NATS_SERVERS": "nats://n1:4222",
-            }
+            service_env("keycloak", overrides={"KEYCLOAK_URL": "   "}),
+            services={"keycloak"},
         )
 
     assert "KEYCLOAK_URL" in str(exc_info.value)
 
 
-def test_load_settings_rejects_invalid_booleans_and_ranges():
+@pytest.mark.parametrize(
+    ("service", "env_key", "invalid_value"),
+    (
+        ("keycloak", "KEYCLOAK_VERIFY_SSL", "sometimes"),
+        ("postgres", "POSTGRES_POOL_SIZE", "0"),
+        ("sqlite", "SQLITE_READONLY", "sometimes"),
+        ("sqlite", "SQLITE_BUSY_TIMEOUT_MS", "-1"),
+    ),
+)
+def test_load_settings_rejects_invalid_booleans_and_ranges(
+    service: str,
+    env_key: str,
+    invalid_value: str,
+):
     with pytest.raises(ConfigError) as exc_info:
         load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "KEYCLOAK_VERIFY_SSL": "sometimes",
-                "POSTGRES_HOST": "db.example.com",
-                "POSTGRES_DB": "app",
-                "POSTGRES_USER": "user",
-                "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
-                "NATS_SERVERS": "nats://n1:4222",
-            }
+            service_env(service, overrides={env_key: invalid_value}),
+            services={service},
         )
 
-    assert "KEYCLOAK_VERIFY_SSL" in str(exc_info.value)
-
-    with pytest.raises(ConfigError) as range_exc_info:
-        load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "POSTGRES_HOST": "db.example.com",
-                "POSTGRES_DB": "app",
-                "POSTGRES_USER": "user",
-                "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "POSTGRES_POOL_SIZE": "0",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
-                "NATS_SERVERS": "nats://n1:4222",
-            }
-        )
-
-    assert "POSTGRES_POOL_SIZE" in str(range_exc_info.value)
+    assert env_key in str(exc_info.value)
 
 
 def test_keycloak_confidential_client_requires_client_secret():
     with pytest.raises(ConfigError) as exc_info:
         load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
-                "NATS_SERVERS": "nats://n1:4222",
-            }
+            service_env("keycloak", remove={"KEYCLOAK_CLIENT_SECRET"}),
+            services={"keycloak"},
         )
 
     assert "KEYCLOAK_CLIENT_SECRET" in str(exc_info.value)
@@ -356,26 +248,12 @@ def test_keycloak_confidential_client_requires_client_secret():
 
 def test_keycloak_public_client_allows_missing_client_secret():
     settings = load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_PUBLIC": "true",
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASSWORD": "password",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_HOST": "https://langfuse.example.com",
-            "LANGFUSE_PUBLIC_KEY": "public-key",
-            "LANGFUSE_SECRET_KEY": "secret-key",
-            "NATS_SERVERS": "nats://n1:4222",
-        }
+        service_env(
+            "keycloak",
+            overrides={"KEYCLOAK_CLIENT_PUBLIC": "true"},
+            remove={"KEYCLOAK_CLIENT_SECRET"},
+        ),
+        services={"keycloak"},
     )
 
     assert settings.keycloak.client_public is True
@@ -384,24 +262,8 @@ def test_keycloak_public_client_allows_missing_client_secret():
 
 def test_keycloak_defaults_to_password_grant_without_requiring_credentials_at_settings_load_time():
     settings = load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASSWORD": "password",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_ENABLED": "false",
-            "NATS_SERVERS": "nats://n1:4222",
-        }
+        service_env("keycloak"),
+        services={"keycloak"},
     )
 
     assert settings.keycloak.token_grant_type == "password"
@@ -412,30 +274,16 @@ def test_keycloak_defaults_to_password_grant_without_requiring_credentials_at_se
 def test_keycloak_provisioning_requires_single_admin_auth_mode():
     with pytest.raises(ConfigError) as exc_info:
         load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
+            service_env(
+                "keycloak",
+                overrides={
                 "KEYCLOAK_PROVISIONING_ENABLED": "true",
                 "KEYCLOAK_ADMIN_CLIENT_SECRET": "secret",
                 "KEYCLOAK_ADMIN_USERNAME": "admin",
                 "KEYCLOAK_ADMIN_PASSWORD": "password",
-                "POSTGRES_HOST": "db.example.com",
-                "POSTGRES_DB": "app",
-                "POSTGRES_USER": "user",
-                "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
-                "NATS_SERVERS": "nats://n1:4222",
-            }
+                },
+            ),
+            services={"keycloak"},
         )
 
     assert "KEYCLOAK" in str(exc_info.value)
@@ -444,24 +292,8 @@ def test_keycloak_provisioning_requires_single_admin_auth_mode():
 
 def test_langfuse_disabled_makes_credentials_optional():
     settings = load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "POSTGRES_HOST": "db.example.com",
-            "POSTGRES_DB": "app",
-            "POSTGRES_USER": "user",
-            "POSTGRES_PASSWORD": "password",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_ENABLED": "false",
-            "NATS_SERVERS": "nats://n1:4222",
-        }
+        {"LANGFUSE_ENABLED": "false"},
+        services={"langfuse"},
     )
 
     assert settings.langfuse.enabled is False
@@ -471,20 +303,7 @@ def test_langfuse_disabled_makes_credentials_optional():
 
 def test_load_settings_supports_sqlite_without_postgres_configuration():
     settings = load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "SQLITE_PATH": ":memory:",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_ENABLED": "false",
-            "NATS_SERVERS": "nats://n1:4222",
-        },
+        service_env("sqlite"),
         services={"sqlite"},
     )
 
@@ -535,23 +354,15 @@ def test_load_settings_skips_cross_service_defaults_for_unselected_services():
 
 def test_load_settings_parses_sqlite_boolean_and_range_fields():
     settings = load_service_configs(
-        {
-            "KEYCLOAK_URL": "https://kc.example.com",
-            "KEYCLOAK_REALM": "docmesh",
-            "KEYCLOAK_CLIENT_ID": "backend",
-            "KEYCLOAK_CLIENT_SECRET": "client-secret",
-            "SQLITE_PATH": "./var/app.db",
-            "SQLITE_READONLY": "true",
-            "SQLITE_ENABLE_WAL": "true",
-            "SQLITE_BUSY_TIMEOUT_MS": "2500",
-            "MINIO_ENDPOINT": "minio.example.com:9000",
-            "MINIO_ACCESS_KEY": "minio-access",
-            "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
-            "OLLAMA_HOST": "http://ollama.example.com:11434",
-            "LANGFUSE_ENABLED": "false",
-            "NATS_SERVERS": "nats://n1:4222",
-        },
+        service_env(
+            "sqlite",
+            overrides={
+                "SQLITE_PATH": "./var/app.db",
+                "SQLITE_READONLY": "true",
+                "SQLITE_ENABLE_WAL": "true",
+                "SQLITE_BUSY_TIMEOUT_MS": "2500",
+            },
+        ),
         services={"sqlite"},
     )
 
@@ -561,78 +372,19 @@ def test_load_settings_parses_sqlite_boolean_and_range_fields():
     assert settings.sqlite.busy_timeout_ms == 2500
 
 
-def test_load_settings_rejects_invalid_sqlite_values():
-    with pytest.raises(ConfigError) as exc_info:
-        load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "SQLITE_PATH": "./var/app.db",
-                "SQLITE_READONLY": "sometimes",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_ENABLED": "false",
-                "NATS_SERVERS": "nats://n1:4222",
-            },
-            services={"sqlite"},
-        )
-
-    assert "SQLITE_READONLY" in str(exc_info.value)
-
-    with pytest.raises(ConfigError) as range_exc_info:
-        load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "SQLITE_PATH": "./var/app.db",
-                "SQLITE_BUSY_TIMEOUT_MS": "-1",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_ENABLED": "false",
-                "NATS_SERVERS": "nats://n1:4222",
-            },
-            services={"sqlite"},
-        )
-
-    assert "SQLITE_BUSY_TIMEOUT_MS" in str(range_exc_info.value)
-
-
 def test_nats_allows_only_single_authentication_mode():
     with pytest.raises(ConfigError) as exc_info:
         load_service_configs(
-            {
-                "KEYCLOAK_URL": "https://kc.example.com",
-                "KEYCLOAK_REALM": "docmesh",
-                "KEYCLOAK_CLIENT_ID": "backend",
-                "KEYCLOAK_CLIENT_SECRET": "client-secret",
-                "POSTGRES_HOST": "db.example.com",
-                "POSTGRES_DB": "app",
-                "POSTGRES_USER": "user",
-                "POSTGRES_PASSWORD": "password",
-                "SQLITE_PATH": ":memory:",
-                "MINIO_ENDPOINT": "minio.example.com:9000",
-                "MINIO_ACCESS_KEY": "minio-access",
-                "MINIO_SECRET_KEY": "minio-secret",
-                "MILVUS_URI": "http://milvus.example.com:19530",
-                "OLLAMA_HOST": "http://ollama.example.com:11434",
-                "LANGFUSE_HOST": "https://langfuse.example.com",
-                "LANGFUSE_PUBLIC_KEY": "public-key",
-                "LANGFUSE_SECRET_KEY": "secret-key",
+            service_env(
+                "nats",
+                overrides={
                 "NATS_SERVERS": "nats://n1:4222",
                 "NATS_USER": "user",
                 "NATS_PASSWORD": "password",
                 "NATS_TOKEN": "token",
-            }
+                },
+            ),
+            services={"nats"},
         )
 
     assert "NATS" in str(exc_info.value)

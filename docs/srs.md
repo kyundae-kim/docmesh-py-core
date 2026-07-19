@@ -1,213 +1,207 @@
-# docmesh-py-core 외부 서비스 연결 SRS
+# docmesh-py-core 소프트웨어 요구사항 정의서 (SRS)
 
-## 1. 목적
+## 1. 문서 목적과 적용 범위
 
-이 문서는 현재 구현(v0.3.0)을 기준으로 `docmesh-py-core`의 소프트웨어 요구사항과 실제 동작 계약을 요약한다.
+이 문서는 docmesh-py-core v0.4.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
 
-## 2. 시스템 범위
+본 SRS의 대상은 Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS 연결을 위한 설정, client 생성, lifecycle, 상태 확인, 인증, 보안, 관측성 기능이다.
 
-시스템은 다음 기능을 제공한다.
+### 1.1 용어
 
-- 환경변수 기반 설정 로딩 및 검증
-- 서비스별 클라이언트 팩토리 / builder
-- 개별/집계 상태 확인
-- 공통 오류 모델 및 민감정보 마스킹
-- Keycloak 토큰 획득
-- JWT 검증 및 사용자 정보 추출
-- Keycloak Realm/Client/Role 프로비저닝
-- 함수 경계 로깅, 재시도 helper, 구조화 서비스 이벤트 생성
-
-시스템은 다음을 포함하지 않는다.
-
-- 외부 서비스 설치/배포 자동화
-- DB 마이그레이션 관리
-- 업무 리소스 정책 생성
-- 애플리케이션 비즈니스 로직
-
-## 3. 지원 서비스
-
-| 서비스 | 현재 제공 기능 |
+| 용어 | 의미 |
 | --- | --- |
-| Keycloak | 인증, JWT 검증, 프로비저닝 |
-| PostgreSQL | SQL 저장소 연결 |
-| SQLite | 파일/메모리 저장소 연결 |
-| MinIO | 객체 저장소 연결 |
-| Milvus | 벡터 저장소 연결 |
-| Ollama | 모델 서비스 연결 |
-| Langfuse | 관측성 연결 |
-| NATS | 비동기 메시징 연결 |
+| 서비스 | 지원하는 외부 시스템 하나 |
+| 설정 | 환경변수에서 파싱·검증한 서비스별 설정 정보 |
+| 선택 서비스 | 조립 또는 설정 로딩 대상에 명시적으로 포함한 서비스 |
+| 필수 서비스 | 준비 상태가 아니면 시작 또는 집계 상태 확인을 실패시켜야 하는 서비스 |
+| 대안 서비스 그룹 | 그룹 안에서 하나 이상이 선택·구성되어야 하는 서비스 집합 |
+| Runtime plan | 선택 서비스, 필수 준비 상태, 대안 그룹 및 startup healthcheck 정책을 선언하는 immutable 계획 |
+| Runtime preset | 자주 쓰는 runtime plan을 생성하는 재사용 가능한 함수 |
+| 동기 서비스 묶음 | 동기 서비스의 설정, 연결 객체, 상태 확인, 종료를 묶은 결과 |
+| 비동기 서비스 실행 환경 | 동기·비동기 서비스를 함께 관리하는 실행 결과 |
 
-## 4. 기능 요구사항
+## 2. 시스템 경계
 
-### FR-1. 설정 로딩
+### 2.1 포함 기능
 
-1. 모든 외부 서비스 설정은 환경변수에서 읽어야 한다.
-2. 시작 시점에 설정 객체를 생성하고 검증해야 한다.
-3. 필수값 누락, 공백 문자열, 타입 오류, 범위 위반을 검출해야 한다.
-4. direct `*Config()` 생성은 pydantic `ValidationError`를 그대로 노출한다.
-5. `load_service_configs()` 경로는 검증 오류를 `ConfigError`로 래핑해야 한다.
-6. 서비스 선택 인자가 없으면 지원 서비스 전체를 로딩해야 한다.
-7. 서비스 선택 인자가 있으면 선택된 서비스만 로딩하고 나머지는 `None`이어야 한다.
-8. 필수 서비스와 대안 서비스 그룹을 선언적으로 검증할 수 있어야 한다.
-9. MinIO bucket 필수 여부는 제품이 opt-in validation으로 지정할 수 있어야 한다.
+- 환경변수 기반 설정 로딩, 사전 진단, 서비스 요구 조합 검증
+- 서비스별 연결 객체 생성
+- 동기·비동기 서비스 lifecycle 관리
+- 개별·집계 healthcheck와 JSON-safe 결과 표현
+- 구조화 오류, 재시도 helper, 함수 경계 로깅, 민감정보 마스킹
+- Keycloak Access Token 획득, JWT 검증·사용자 정보 추출
+- Keycloak Realm, Client, Realm Role, Client Role 프로비저닝
 
-### FR-2. 클라이언트 생성
+### 2.2 제외 기능
 
-1. Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS 클라이언트 생성을 지원해야 한다.
-2. 각 서비스는 독립적으로 생성 가능해야 한다.
-3. 서비스별 `create_*_client()` 함수는 서비스별 SDK 클라이언트 또는 wrapper를 생성해야 한다.
-4. NATS는 `NatsConnectionBuilder`를 반환하고 실제 네트워크 연결은 `connect()`/`ping()`/`check()` 호출 시 수행해야 한다.
-5. 다른 서비스는 팩토리 호출 시 클라이언트 객체를 즉시 생성할 수 있다.
-6. PostgreSQL과 SQLite는 같은 진입점이 아니라 별도 factory를 사용한다.
-7. 종료가 필요한 클라이언트는 명시적 종료 인터페이스를 제공해야 한다.
-8. 동기 서비스 조립 결과는 configs, clients, checks, selected services와 일괄 종료 인터페이스를 제공해야 한다.
-9. 조립 시 선택적으로 startup healthcheck를 수행하고 실패 시 생성된 리소스를 정리해야 한다.
-10. PostgreSQL과 SQLite factory는 추가 SQLAlchemy engine 옵션과 connect arguments 병합을 지원해야 한다.
-11. NATS 비동기 lifecycle은 동기 서비스 bundle과 분리해야 한다.
-12. 비동기 runtime은 NATS를 포함한 서비스를 함께 조립하고 sync/async healthcheck 및 종료를 처리해야 한다.
-13. 비동기 healthcheck는 개별 timeout과 전체 timeout을 지원해야 한다.
-14. 비동기 runtime 생성 또는 startup healthcheck 실패 시 이미 생성된 클라이언트를 best-effort로 정리해야 한다.
-15. `RuntimePlan`은 하나 이상의 서비스를 선택하고 중복 선택, 빈 대안 그룹, 선택되지 않은 대안 서비스, 0 이하 healthcheck timeout을 조립 전에 거부해야 한다.
-16. runtime에 저장되는 동기 wrapper와 NATS builder는 `service_name`, `check()`, `close()`를 제공하는 `ServiceHandle` 계약을 충족해야 한다.
+- 외부 서비스 설치·배포 자동화
+- 데이터베이스 마이그레이션 및 업무 스키마 관리
+- 업무 리소스의 생성·삭제 정책
+- 애플리케이션 도메인 로직
 
-### FR-3. SQLite
+## 3. 기능 요구사항
 
-1. SQLite는 파일 경로와 `:memory:`를 지원해야 한다.
-2. 상대경로는 작업 디렉터리 기준으로 해석해야 한다.
-3. 읽기 전용, WAL, Busy Timeout을 환경변수로 제어할 수 있어야 한다.
-4. SQLite 상태 확인은 `SELECT 1` 기반이어야 한다.
-5. 상위 디렉터리 생성은 자동 수행하지 않는다.
+### FR-1. 환경 설정 로딩 및 검증
 
-### FR-4. 상태 확인
-
-1. 서비스별 상태 확인 함수를 제공해야 한다.
-2. 전체 서비스 집계 상태 확인 인터페이스를 제공해야 한다.
-3. 결과에는 최소한 `service`, `ok`, `latency_ms`, `required`, `error`, `error_type`이 포함되어야 한다.
-4. 오류 원인에는 민감정보가 포함되면 안 된다.
-5. required 서비스 실패 여부를 `required_services` 인자로 구분할 수 있어야 한다.
-6. 병렬 실행 옵션을 지원해야 한다.
-7. 병렬 실행 시 결과 순서는 입력 순서를 유지해야 한다.
-8. 결과 객체는 JSON-friendly dict 변환을 제공해야 한다.
-9. required 서비스 실패 예외는 실패한 서비스 상태 객체를 제공해야 한다.
-10. 비동기 집계는 동기 함수와 awaitable 함수 모두를 처리해야 한다.
-
-### FR-5. 오류 처리 및 로깅
-
-1. 설정 오류와 핵심 인증/토큰 오류는 구분 가능한 공개 오류로 제공해야 한다.
-2. 필수 환경변수 누락 오류에는 변수명을 포함해야 한다.
-3. Keycloak의 영구 인증 오류는 자동 재시도하면 안 된다.
-4. Keycloak의 일시적 오류는 재시도 횟수와 지수 백오프로 처리할 수 있어야 한다.
-5. 연결/토큰 시도 결과를 구조화 로그 이벤트로 기록할 수 있어야 한다.
-6. 서비스 wrapper·healthcheck·구조화 이벤트의 `error` 및 민감 `extra` 필드처럼 라이브러리가 제어하는 경로에서는 비밀번호, 토큰, Secret Key, DSN/URI 민감값을 마스킹해야 한다. `host`와 generic 함수 예외 메시지는 자동 마스킹 대상이 아니므로 호출자가 secret-safe 값을 전달해야 한다.
-
-공개 오류 모델 최소 범위:
-
-- `ConfigError`
-- `ServiceClientError`, `ServiceClientWrapperError`
-- `HealthCheckError`
-- `KeycloakTokenConfigurationError`, `KeycloakTokenAuthenticationError`, `KeycloakTokenTemporaryError`, `KeycloakTokenError`
-- `TokenValidationError`
-- `InvalidRuntimePlanError`, `UnknownServiceError`
-- `ServiceLookupError`, `ServiceNotSelectedError`, `ServiceNotInitializedError`
-- `ServiceUnavailableError`, `StartupCheckError`
-- `ShutdownError`, `ServiceCloseError`
-
-### FR-6. Keycloak 프로비저닝
-
-1. Admin client를 통해 Realm, Client, Realm Role, Client Role 생성/갱신 orchestration을 수행해야 한다.
-2. 반복 실행 시 동일한 최종 상태를 보장해야 한다.
-3. 선언에서 제거된 리소스를 자동 삭제하면 안 된다.
-4. Dry-run을 제공해야 한다.
-5. 결과를 `created`, `updated`, `unchanged`, `failed`, `planned`로 구분해야 한다.
-6. 부분 실패 후 재실행 가능해야 한다.
-
-### FR-7. Keycloak 토큰 획득
-
-1. OIDC Token Endpoint로 Access Token을 획득해야 한다.
-2. 기본 Grant는 `password`여야 한다.
-3. `client_credentials` grant도 명시적으로 지원해야 한다.
-4. 선택적 `scope` 전달을 지원해야 한다.
-5. 응답은 최소한 Access Token, Token Type, Expires In을 포함해야 한다.
-6. 실패 시 설정 오류, 인증 실패, 일시적 오류를 구분해야 한다.
-7. 토큰 원문과 Refresh Token은 로그/예외/이벤트에 노출되면 안 된다.
-8. `password` grant의 username/password는 함수 인자를 우선 사용하고, 생략된 값은 설정 객체의 `token_username`/`token_password`에서 가져와야 한다.
-
-### FR-8. JWT 검증 및 사용자 정보 추출
-
-1. Bearer Token 또는 JWT 문자열 입력을 지원해야 한다.
-2. 사용자 정보 추출 전 서명, 만료, Issuer, 선택적 Audience를 검증해야 한다.
-3. HS256과 RS256 검증 경로를 지원해야 한다.
-4. RS256은 JWKS 캐시와 refresh를 지원해야 한다.
-5. 결과에는 최소한 `sub`, `preferred_username`, `email`, `given_name`, `family_name`, `name`, `realm_roles`, `client_roles`, `claims`를 포함해야 한다.
-6. `sub`가 없으면 `jti`를 대체 식별자로 사용할 수 있어야 한다.
-7. Realm Role과 Client Role을 분리 반환해야 한다.
-8. 서명 실패, 만료, 필수 클레임 누락, 미지원 알고리즘을 구분 가능한 오류로 반환해야 한다.
-
-## 5. 보안 요구사항
-
-1. 민감정보는 환경변수 또는 Secret 관리 기능으로 주입해야 한다.
-2. 운영 환경에서는 TLS 검증을 기본 활성화해야 한다.
-3. TLS 비활성화는 개발/테스트 환경으로 제한해야 한다.
-4. DSN/URI 출력 시 사용자명, 비밀번호, 토큰, 민감 Query Parameter를 마스킹해야 한다.
-5. 환경변수 원문을 디버그 로그에 출력하면 안 된다.
-6. Access Token, Refresh Token 원문을 로그/관측성 이벤트에 기록하면 안 된다. 현재 `build_service_log_event()`의 `host`와 `log_function_boundary()`가 기록하는 예외 메시지는 자동 정제되지 않으므로 호출자 경계에서 제거해야 한다.
-7. production 계열 환경에서는 `KEYCLOAK_VERIFY_SSL=false`, `MINIO_SECURE=false`, `MILVUS_SECURE=false`를 허용하지 않아야 한다.
-
-## 6. 비기능 요구사항
-
-### NFR-1. 성능
-
-- 상태 확인은 서비스별 독립 실행 가능
-- 전체 상태 확인은 병렬 수행 가능해야 함
-- 재시도는 지수 백오프를 사용해야 함
-
-### NFR-2. 안정성
-
-- 선택 서비스 장애가 다른 서비스 설정 로딩에 영향을 주지 않아야 함
-- 반복 연결/종료 후 리소스 누수가 없어야 함
-- PostgreSQL 연결 풀과 NATS 재연결 정책은 조정 가능해야 함
-
-### NFR-3. 호환성
-
-- Python 3.11 이상 지원
-- 동기/비동기 라이브러리 특성에 맞는 인터페이스 제공
-- 애플리케이션 이벤트 루프를 임의 생성/종료하지 않음
-
-### NFR-4. 테스트 가능성
-
-- 환경변수 입력을 격리한 단위 테스트 가능
-- 외부 서비스 없이 설정 검증/마스킹/로깅 테스트 가능
-- 실제 연동은 통합 테스트로 분리
-
-## 7. 인수 기준
-
-다음을 모두 통과해야 한다.
-
-1. 8개 서비스 설정 객체 생성 테스트
-2. 필수 환경변수 누락/타입 오류 테스트
-3. 민감정보 마스킹 테스트
-4. 상태 확인 응답 형식 테스트
-5. 서비스 종료 인터페이스 테스트
-6. SQLite `:memory:` / 읽기 전용 / 잘못된 경로 관련 테스트
-7. Keycloak 프로비저닝 생성/멱등성/Dry-run/부분 실패 테스트
-8. Keycloak 토큰 획득 성공/실패 테스트
-9. JWT 사용자 정보 추출 및 오류 테스트
-10. JWKS TTL/rotation 테스트
-11. `configure_logging`, `retry_call`, `build_service_log_event` 테스트
-12. pytest `integration` marker 기반 실행 선택 계약 테스트
-
-## 8. 추적 요약
-
-| PRD 주제 | SRS 대응 |
+| ID | 요구사항 |
 | --- | --- |
-| 설정 | FR-1 |
-| 클라이언트 생성 | FR-2 |
-| SQLite | FR-3 |
-| 상태 확인 | FR-4 |
-| 오류/로깅 | FR-5 |
-| 프로비저닝 | FR-6 |
-| 토큰 획득 | FR-7 |
-| JWT 검증/추출 | FR-8 |
-| 보안 | 5 |
-| 비기능 요구사항 | 6 |
-| 완료 기준 | 7 |
+| FR-1.1 | 모든 서비스 연결 설정은 프로세스 환경변수에서 직접 읽어야 한다. Secret 관리 기능을 사용하는 경우에도 실행 시점에는 환경변수로 주입해야 하며, 호출자가 제공한 환경값 mapping 또는 개별 인자로 연결 설정을 주입하면 안 된다. |
+| FR-1.2 | 설정은 생성 시 필수값 누락, 공백 문자열, 타입 오류 및 값 범위 위반을 검증해야 한다. 공백 문자열은 미설정 값으로 취급해야 한다. |
+| FR-1.3 | 개별 서비스 설정을 직접 생성할 때의 validation 실패는 표준 validation 오류로 노출해야 한다. |
+| FR-1.4 | 통합 설정 로딩 경로의 validation 실패는 서비스명, 환경변수 키, 사유 및 권장 조치를 포함하는 구조화 설정 오류로 변환해야 한다. |
+| FR-1.5 | 서비스 선택을 생략하면 지원 서비스 전체를 로드해야 하며, 선택을 지정하면 선택된 서비스만 로드하고 나머지는 미설정 상태로 유지해야 한다. |
+| FR-1.6 | 관련 환경변수가 전혀 없는 후보 서비스는 건너뛰고, 일부만 존재하는 부분 설정은 오류로 처리해야 한다. |
+| FR-1.7 | 필수 서비스와 대안 서비스 그룹을 선언적으로 검증할 수 있어야 한다. |
+| FR-1.8 | bucket이 필요한 소비 애플리케이션만 MinIO bucket의 필수 검증을 선택적으로 적용할 수 있어야 한다. |
+| FR-1.9 | 연결 객체 생성 전 서비스별 부재, 완전, 부분, 유효하지 않음 상태, 적용된 non-secret 기본값과 민감정보를 포함하지 않는 진단 문제를 반환해야 한다. |
+| FR-1.10 | 서비스 선택, 필수 서비스, 대안 그룹, 운영 환경의 예제값·placeholder 위험 및 transport 보안 위반을 시작 전에 검증할 수 있어야 한다. |
+| FR-1.11 | 서비스 설정 객체는 인자 없이 프로세스 환경변수에서만 생성되어야 하며, 생성자에 전달된 mapping 또는 개별 값은 거부해야 한다. |
+| FR-1.12 | 대안 서비스 그룹 진단의 strict 선택 모드는 같은 그룹에서 둘 이상이 구성된 모호한 상태를 오류로 보고해야 한다. |
+
+### FR-2. 서비스 client 생성과 lifecycle 조립
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-2.1 | 시스템은 Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS의 client 생성을 지원해야 한다. |
+| FR-2.2 | 각 서비스는 다른 서비스의 생성 여부와 독립적으로 생성할 수 있어야 한다. |
+| FR-2.3 | 서비스별 연결 생성 기능은 해당 SDK 연결 객체 또는 상태 확인·종료를 제공하는 wrapper를 생성해야 한다. |
+| FR-2.4 | PostgreSQL과 SQLite는 각각 별도 연결 생성 경로를 사용해야 한다. |
+| FR-2.5 | PostgreSQL과 SQLite factory는 제품별 SQLAlchemy engine 옵션 및 connect arguments 확장을 지원해야 한다. |
+| FR-2.6 | NATS 연결은 실제 네트워크 연결을 연결, ping 또는 상태 확인을 요청하는 시점까지 지연해야 한다. |
+| FR-2.7 | 종료가 필요한 연결 객체는 명시적인 종료 기능을 제공해야 한다. |
+| FR-2.8 | 동기 조립은 선택 서비스의 설정, 연결 객체, 상태 확인 및 일괄 종료 기능을 가진 결과를 생성해야 한다. |
+| FR-2.9 | 동기 조립은 선택적으로 startup healthcheck를 수행해야 하며, 생성 또는 startup healthcheck 실패 시 이미 만든 자원을 정리해야 한다. |
+| FR-2.10 | 비동기 조립은 NATS를 포함한 동기·비동기 서비스를 함께 관리하는 실행 환경을 생성해야 한다. |
+| FR-2.11 | 비동기 실행 환경은 동기 및 비동기 상태 확인·종료 작업을 모두 처리해야 하며, 실패 시 생성된 연결 객체를 best-effort로 정리해야 한다. |
+| FR-2.12 | 실행 환경에 저장되는 동기 wrapper와 NATS connection builder는 서비스명, 상태 확인, 종료 기능을 공통으로 제공해야 한다. |
+| FR-2.13 | 일반 애플리케이션의 표준 bootstrap은 `RuntimePlan`을 입력으로 받는 비동기 조립 경로여야 한다. 동기 조립은 NATS를 포함하면 안 되며, NATS가 필요하면 비동기 조립 경로로 안내해야 한다. |
+| FR-2.14 | NATS factory는 연결을 즉시 열지 않는 builder를 반환해야 한다. builder의 상태 확인은 임시 연결을 열어 flush 또는 동등한 ping을 수행한 뒤 해당 연결을 종료해야 한다. |
+
+### FR-3. 서비스 조립 계획과 선택 정책
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-3.1 | 서비스 조립 계획은 하나 이상의 서비스를 선택해야 한다. |
+| FR-3.2 | 서비스 조립 계획은 중복 서비스 선택, 빈 대안 그룹, 선택되지 않은 서비스를 포함하는 대안 그룹을 조립 전에 거부해야 한다. |
+| FR-3.3 | 상태 확인 정책은 시작 시 실행 여부, 병렬 실행, 서비스별 timeout, 전체 timeout, 실패 시 시작 중단 여부 및 재시도 횟수·간격을 선언할 수 있어야 한다. |
+| FR-3.4 | 0 이하의 상태 확인 timeout은 계획 생성 또는 조립 전에 거부해야 한다. |
+| FR-3.5 | 서비스 조회는 미선택 서비스와 선택됐지만 초기화되지 않은 서비스를 구분 가능한 공개 오류로 보고해야 한다. |
+| FR-3.6 | startup 상태 확인 정책은 실행 계획만 제어해야 하며 별도의 환경변수 스위치가 명시적 실행 계획을 변경하면 안 된다. |
+| FR-3.7 | 로컬 최소 구성, 선언한 서비스를 필수로 확인하는 운영 구성 및 Keycloak을 포함하는 인증 구성을 재사용 가능한 실행 계획 preset으로 제공해야 한다. |
+| FR-3.8 | 상태 확인 정책은 재시도 횟수를 1 이상, 재시도 간격을 0 이상으로 검증해야 한다. |
+
+### FR-4. SQLite 동작
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-4.1 | SQLite 설정과 factory는 파일 경로 및 `:memory:` 데이터베이스를 지원해야 한다. |
+| FR-4.2 | 상대 SQLite 경로는 현재 작업 디렉터리를 기준으로 해석해야 한다. |
+| FR-4.3 | 읽기 전용, WAL, Busy Timeout은 환경변수로 제어할 수 있어야 한다. |
+| FR-4.4 | SQLite healthcheck는 `SELECT 1`을 사용해야 한다. |
+| FR-4.5 | 라이브러리는 SQLite 파일의 상위 디렉터리를 자동 생성하면 안 된다. |
+
+### FR-5. 상태 확인
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-5.1 | 시스템은 각 지원 서비스의 상태를 확인하는 기능을 제공해야 한다. |
+| FR-5.2 | 시스템은 동기·비동기 방식으로 다수 서비스의 상태를 집계해야 한다. |
+| FR-5.3 | 서비스별 상태에는 최소 서비스명, 성공 여부, 응답 시간, 필수 여부, 오류 내용, 오류 유형을 포함해야 한다. |
+| FR-5.4 | healthcheck 오류 원인과 집계 결과에는 마스킹되지 않은 민감정보가 포함되면 안 된다. |
+| FR-5.5 | 집계 상태 확인은 서비스 선택 정책에 따라 필수 서비스 실패를 구분해야 한다. |
+| FR-5.6 | 필수 서비스 실패는 해당 서비스 상태를 포함하는 구분 가능한 오류를 발생시켜야 하며, 선택 서비스 실패는 결과에 반영해야 한다. |
+| FR-5.7 | 집계 healthcheck는 병렬 실행을 지원해야 하며, 병렬 실행 결과도 입력 서비스 순서를 유지해야 한다. |
+| FR-5.8 | 집계 결과와 서비스 상태는 JSON-friendly dict 변환을 제공해야 한다. |
+| FR-5.9 | 비동기 집계 healthcheck는 동기 함수와 awaitable 함수를 모두 처리해야 한다. |
+
+### FR-6. 오류 처리, 재시도 및 관측성
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-6.1 | 시스템은 설정, client 생성·wrapper, healthcheck, runtime plan·lookup, 가용성, startup, shutdown 오류를 구분 가능한 공개 타입으로 제공해야 한다. |
+| FR-6.2 | 필수 환경변수 누락 오류는 원인이 된 환경변수 키를 식별해야 한다. |
+| FR-6.3 | 재시도 기능은 재시도 가능한 동기 작업에 대해 횟수 제한과 지수 backoff를 지원해야 한다. |
+| FR-6.4 | Keycloak의 영구 인증 오류는 자동 재시도하면 안 되며, 일시적 오류는 재시도 가능해야 한다. |
+| FR-6.5 | logging 설정과 서비스 이벤트 생성 기능은 서비스 조립, 공개 lifecycle 및 외부 I/O 경계의 결과를 기록할 수 있어야 한다. 생성자, 설정 validator 및 private helper는 함수 경계 logging 적용 대상이 아니다. |
+| FR-6.6 | 라이브러리가 제어하는 wrapper, healthcheck, 구조화 이벤트의 오류 및 민감 부가 정보 경로는 비밀번호, 토큰, Secret Key, DSN/URI 민감값을 마스킹해야 한다. |
+| FR-6.7 | 호스트 정보와 generic 함수 경계 logging에 전달되는 값은 자동 secret 정제 대상이 아니므로, 해당 호출자는 secret-safe 값을 전달해야 한다. |
+
+최소 공개 오류 범위는 설정, 연결 객체 생성·wrapper, 상태 확인, Keycloak token 설정·인증·일시 오류, token 검증, 잘못된 서비스 조립 계획, 알 수 없는 서비스, 서비스 조회·미선택·미초기화, 서비스 가용성, 시작 및 종료 오류를 포함해야 한다.
+
+### FR-7. Keycloak 프로비저닝
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-7.1 | Keycloak 프로비저닝 기능은 관리용 연결을 통해 Realm, Client, Realm Role, Client Role 생성·갱신 orchestration을 수행해야 한다. |
+| FR-7.2 | 동일 선언을 반복 적용해도 동일한 최종 상태를 보장해야 한다. |
+| FR-7.3 | 선언에서 제거된 원격 리소스를 자동으로 삭제하면 안 된다. |
+| FR-7.4 | 실제 변경 없이 계획만 반환하는 dry-run을 제공해야 한다. |
+| FR-7.5 | 결과는 생성됨, 갱신됨, 변경 없음, 실패, 계획됨 상태를 구분해야 한다. |
+| FR-7.6 | 부분 실패 후에도 재실행하여 목표 상태에 도달할 수 있어야 한다. |
+
+### FR-8. Keycloak Access Token 획득
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-8.1 | Keycloak 인증 기능은 OIDC Token Endpoint에서 Access Token을 획득해야 한다. |
+| FR-8.2 | 기본 grant는 사용자명·비밀번호 방식이어야 하며 client 자격증명 방식도 명시적으로 지원해야 한다. |
+| FR-8.3 | 선택적 `scope` 전달을 지원해야 한다. |
+| FR-8.4 | 성공 결과는 최소 Access Token, Token Type, Expires In을 포함해야 한다. |
+| FR-8.5 | 실패는 설정 오류, 인증 실패, 일시적 오류로 구분해야 한다. |
+| FR-8.6 | Access Token 및 Refresh Token 원문은 로그, 예외, 구조화 이벤트에 노출되면 안 된다. |
+| FR-8.7 | 사용자명·비밀번호 방식에서 호출 시 자격증명을 제공하면 이를 우선 사용하고, 생략되면 서비스 설정의 token용 자격증명을 사용해야 한다. |
+
+### FR-9. JWT 검증 및 사용자 정보 추출
+
+| ID | 요구사항 |
+| --- | --- |
+| FR-9.1 | Bearer Token 형식 및 JWT 문자열 입력을 지원해야 한다. |
+| FR-9.2 | 사용자 정보 추출 전에 서명, 만료, issuer 및 선택적 audience를 검증해야 한다. |
+| FR-9.3 | HS256과 RS256 검증 경로를 지원해야 한다. |
+| FR-9.4 | RS256 검증은 JWKS cache와 refresh를 지원해야 한다. |
+| FR-9.5 | 결과는 주체 식별자, 선호 사용자명, 이메일, 이름·성, 전체 이름, realm role, client role 및 원본 claim을 표준 정보로 제공해야 한다. |
+| FR-9.6 | 주체 식별자가 없을 때 토큰 식별자를 대체 식별자로 사용할 수 있어야 한다. |
+| FR-9.7 | Realm Role과 Client Role은 분리해 반환해야 한다. |
+| FR-9.8 | 서명 실패, 만료, 필수 claim 누락, 미지원 알고리즘은 구분 가능한 token 검증 오류로 보고해야 한다. |
+
+## 4. 보안 요구사항
+
+| ID | 요구사항 |
+| --- | --- |
+| SR-1 | 민감정보는 환경변수 또는 Secret 관리 기능을 통해 주입해야 한다. |
+| SR-2 | production으로 판정되는 환경에서는 TLS 검증을 기본 활성화해야 한다. |
+| SR-3 | production 환경에서는 `KEYCLOAK_VERIFY_SSL=false`, `MINIO_SECURE=false`, `MILVUS_SECURE=false`를 허용하면 안 된다. |
+| SR-4 | DSN/URI를 출력할 때 사용자명, 비밀번호, 토큰 및 민감 query parameter를 마스킹해야 한다. |
+| SR-5 | 환경변수 원문, Access Token, Refresh Token 원문을 로그·관측성 이벤트에 기록하면 안 된다. |
+| SR-6 | 서비스 이벤트의 호스트 정보와 함수 경계 logging이 기록하는 예외 메시지는 자동 정제 대상이 아니므로, 호출자 경계에서 secret을 제거해야 한다. |
+
+## 5. 비기능 요구사항
+
+| ID | 요구사항 |
+| --- | --- |
+| NFR-1 | 라이브러리는 Python 3.11 이상을 지원해야 한다. |
+| NFR-2 | 서비스 healthcheck는 독립적으로 실행 가능해야 하며 집계 시 병렬 실행을 지원해야 한다. |
+| NFR-3 | 반복 연결·종료 후 client 또는 connection 자원이 누수되면 안 된다. |
+| NFR-4 | PostgreSQL 연결 pool과 NATS 재연결 정책은 설정·SDK 확장 경로로 조정 가능해야 한다. |
+| NFR-5 | 라이브러리는 소비 애플리케이션의 이벤트 루프를 임의로 생성하거나 종료하면 안 된다. |
+| NFR-6 | 외부 서비스 없이 환경변수 validation, 진단, 마스킹, logging, runtime plan을 단위 테스트할 수 있어야 한다. |
+| NFR-7 | 실제 외부 서비스 연동 검증은 pytest `integration` marker로 단위 테스트와 분리해야 한다. |
+
+## 6. 인수 기준과 추적성
+
+다음 항목은 해당 요구사항의 최소 인수 기준이다.
+
+| 인수 기준 | 추적 요구사항 |
+| --- | --- |
+| 8개 서비스 설정 객체의 생성과 선택 로딩 | FR-1, FR-2 |
+| 필수 환경변수 누락, 공백, 타입·범위 오류, partial 설정 진단 및 인자 주입 거부 | FR-1 |
+| runtime plan 선택·대안 그룹·timeout·재시도 정책 거부와 preset 동작 | FR-3 |
+| PostgreSQL/SQLite factory 및 SQLite 메모리·읽기 전용·경로 동작 | FR-2, FR-4 |
+| 서비스 health 결과 형식, 병렬 순서, 필수 실패 처리 | FR-5 |
+| startup 실패 정리, client 종료 인터페이스 및 NATS 지연 연결 | FR-2, NFR-3 |
+| 민감정보 마스킹과 production TLS 제약 | FR-6, SR-1~SR-6 |
+| Keycloak provisioning 생성·멱등성·dry-run·부분 실패 | FR-7 |
+| Keycloak token 획득의 성공·인증 실패·일시 오류 처리 | FR-6, FR-8 |
+| JWT 사용자 정보, algorithm/claim 오류, JWKS TTL·rotation | FR-9 |
+| logging 설정, 재시도, 구조화 서비스 이벤트 생성 | FR-6 |
+| pytest `integration` marker 선택 계약 | NFR-6, NFR-7 |

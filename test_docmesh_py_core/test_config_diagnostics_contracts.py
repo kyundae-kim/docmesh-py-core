@@ -8,9 +8,7 @@ from docmesh_py_core.config import (
     ConfigError,
     ConfigIssue,
     KeycloakConfig,
-    diagnose_services,
-    load_available_service_configs,
-    load_service_configs as _runtime_load_service_configs,
+    diagnose_services as runtime_diagnose_services,
     require_minio_bucket,
     validate_service_requirements,
     validate_runtime_security,
@@ -21,7 +19,13 @@ from docmesh_py_core.runtime_plan import RuntimePlan, Service
 
 
 from docmesh_py_core.security import mask_sensitive_value
-from test_docmesh_py_core.conftest import load_test_service_configs as load_service_configs
+from test_docmesh_py_core.conftest import (
+    build_settings,
+    diagnose_test_services as diagnose_services,
+    load_test_available_service_configs as load_available_service_configs,
+    load_test_service_configs as load_service_configs,
+    load_test_service_configs as _runtime_load_service_configs,
+)
 
 
 pytestmark = [pytest.mark.unit]
@@ -90,7 +94,7 @@ def test_diagnose_services_strict_mode_reports_ambiguous_alternative_selection()
 
 
 def test_diagnosis_api_is_exported_from_the_package_root():
-    assert package_root.diagnose_services is diagnose_services
+    assert package_root.diagnose_services is runtime_diagnose_services
 
 
 def test_validate_service_requirements_accepts_required_and_one_of_services():
@@ -167,14 +171,16 @@ def test_require_minio_bucket_raises_structured_config_error_when_missing():
 
 
 def test_validate_runtime_security_rejects_disabled_ssl_in_production():
-    common = CommonConfig(env="production")
-    keycloak = KeycloakConfig(
-        _env_prefix="__DOCMESH_DISABLED__",
-        url="https://kc.example.com",
-        realm="docmesh",
-        client_id="backend",
-        client_secret="secret",
-        verify_ssl=False,
+    common = build_settings(CommonConfig, {"DOCMESH_ENV": "production"})
+    keycloak = build_settings(
+        KeycloakConfig,
+        {
+            "KEYCLOAK_URL": "https://kc.example.com",
+            "KEYCLOAK_REALM": "docmesh",
+            "KEYCLOAK_CLIENT_ID": "backend",
+            "KEYCLOAK_CLIENT_SECRET": "secret",
+            "KEYCLOAK_VERIFY_SSL": "false",
+        },
     )
 
     with pytest.raises(ConfigError) as exc_info:

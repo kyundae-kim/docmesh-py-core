@@ -34,12 +34,18 @@ class ServiceConfigurationDiagnosis:
     service: str
     state: Literal['absent', 'complete', 'partial', 'invalid']
     issues: tuple[ConfigIssue, ...] = ()
+    applied_defaults: Mapping[str, object] | None = None
+
+    def __post_init__(self) -> None:
+        if self.applied_defaults is None:
+            object.__setattr__(self, 'applied_defaults', {})
 
     def to_dict(self) -> dict[str, object]:
         return {
             'service': self.service,
             'state': self.state,
             'issues': [issue.to_dict() for issue in self.issues],
+            'applied_defaults': dict(self.applied_defaults or {}),
         }
 
 

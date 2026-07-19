@@ -1,15 +1,12 @@
 from __future__ import annotations
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from .function_logging import log_function_boundary
 SENSITIVE_KEYWORDS = ('password', 'passwd', 'secret', 'token', 'apikey', 'api_key', 'access_key', 'client_secret')
 
-@log_function_boundary()
 def is_sensitive_key(key: str) -> bool:
     lowered = key.lower()
     return any((keyword in lowered for keyword in SENSITIVE_KEYWORDS))
 
-@log_function_boundary()
 def mask_sensitive_value(raw: str | None) -> str | None:
     if raw is None:
         return None

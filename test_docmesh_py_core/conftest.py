@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock, Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -25,6 +26,14 @@ from docmesh_py_core.config import (
     SqliteConfig,
     load_service_configs as _runtime_load_service_configs,
 )
+from docmesh_py_core.config_diagnostics import diagnose_services as _runtime_diagnose_services
+from docmesh_py_core.config_loading import (
+    load_available_service_configs as _runtime_load_available_service_configs,
+)
+from docmesh_py_core.service_assembly import (
+    assemble_service_runtime as _runtime_assemble_service_runtime,
+    assemble_services as _runtime_assemble_services,
+)
 from pydantic_settings import SettingsConfigDict
 
 INTEGRATION_ENV_NAME = "integration"
@@ -40,7 +49,7 @@ DOCMESH_ENV_PREFIXES = (
     "NATS_",
 )
 REQUIRED_SERVICE_ENV_KEYS = {
-    "postgres": (("POSTGRES_DSN",), ("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")),
+    "postgres": (("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"),),
     "sqlite": (("SQLITE_PATH",),),
     "minio": (("MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"),),
     "milvus": (("MILVUS_URI",),),
@@ -204,6 +213,34 @@ def load_test_service_configs(
         return _runtime_load_service_configs(services=services)
 
 
+def load_test_available_service_configs(
+    env: dict[str, str] | None = None,
+    *,
+    services: set[str] | None = None,
+):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env or {})
+        return _runtime_load_available_service_configs(services=services)
+
+
+def diagnose_test_services(env: dict[str, str], **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env)
+        return _runtime_diagnose_services(**kwargs)
+
+
+def assemble_test_services(env: dict[str, str], **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env)
+        return _runtime_assemble_services(**kwargs)
+
+
+async def assemble_test_service_runtime(env: dict[str, str], **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env)
+        return await _runtime_assemble_service_runtime(**kwargs)
+
+
 def complete_service_env() -> dict[str, str]:
     return {
         "KEYCLOAK_URL": "https://kc.example.com",
@@ -225,6 +262,49 @@ def complete_service_env() -> dict[str, str]:
         "LANGFUSE_SECRET_KEY": "secret-key",
         "NATS_SERVERS": "nats://n1:4222",
     }
+
+
+def service_env(
+    *services: str,
+    overrides: dict[str, str] | None = None,
+    remove: set[str] | tuple[str, ...] = (),
+) -> dict[str, str]:
+    """Return a fresh minimal environment mapping for selected services."""
+    prefixes = tuple(f"{service.upper()}_" for service in services)
+    env = {
+        key: value
+        for key, value in complete_service_env().items()
+        if key.startswith(prefixes)
+    }
+    env.update(overrides or {})
+    for key in remove:
+        env.pop(key, None)
+    return env
+
+
+def keycloak_env(
+    *,
+    overrides: dict[str, str] | None = None,
+    remove: set[str] | tuple[str, ...] = (),
+) -> dict[str, str]:
+    """Return a fresh Keycloak-only environment mapping."""
+    return service_env("keycloak", overrides=overrides, remove=remove)
+
+
+def token_response(
+    access_token: str = "access-token-value",
+    *,
+    status_code: int = 200,
+    **body_overrides: object,
+) -> dict[str, object]:
+    """Return a successful token endpoint response with optional body overrides."""
+    body = {
+        "access_token": access_token,
+        "token_type": "Bearer",
+        "expires_in": 300,
+    }
+    body.update(body_overrides)
+    return {"status_code": status_code, "json": body}
 
 
 @contextmanager
@@ -269,6 +349,26 @@ def keycloak_integration_token_is_configured() -> bool:
     if grant_type == "password":
         return bool(keycloak.token_username and keycloak.token_password)
     return bool(keycloak.client_secret)
+
+
+@pytest.fixture
+def mock_sqlite_engine(monkeypatch: pytest.MonkeyPatch):
+    """Provide a network-free SQLAlchemy engine boundary for assembly tests."""
+    from docmesh_py_core import service_factories
+
+    connection = Mock()
+    connection_context = MagicMock()
+    connection_context.__enter__.return_value = connection
+    engine = Mock()
+    engine.connect.return_value = connection_context
+    constructor = Mock(return_value=engine)
+    configure = Mock()
+    monkeypatch.setattr(service_factories, "create_engine", constructor)
+    monkeypatch.setattr(service_factories, "_configure_sqlite_engine", configure)
+    engine.test_connection = connection
+    engine.test_constructor = constructor
+    engine.test_configure = configure
+    return engine
 
 
 @pytest.fixture(autouse=True)

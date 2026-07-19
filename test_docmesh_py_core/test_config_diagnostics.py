@@ -10,6 +10,7 @@ from docmesh_py_core.config_diagnostics import (
 )
 from docmesh_py_core.config_errors import ConfigError, ConfigIssue
 from docmesh_py_core.runtime_plan import RuntimePlan, Service
+from test_docmesh_py_core.conftest import diagnose_test_services
 
 
 pytestmark = [pytest.mark.unit]
@@ -24,7 +25,7 @@ def test_config_facade_reexports_diagnosis_and_error_api():
 
 
 def test_diagnosis_module_uses_runtime_plan_for_service_selection():
-    diagnosis = diagnose_services(
+    diagnosis = diagnose_test_services(
         {"SQLITE_PATH": ":memory:"},
         plan=RuntimePlan(services=(Service.SQLITE.required(),)),
     )

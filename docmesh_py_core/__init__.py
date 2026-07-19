@@ -80,7 +80,12 @@ from .keycloak import (
 )
 from .observability import build_service_log_event
 from .retry import retry_call
-from .runtime_plan import HealthcheckPolicy, RuntimePlan, Service, ServiceSelection
+from .runtime_plan import (
+    HealthcheckPolicy, RuntimePlan, Service, ServiceSelection, StartupFailureMode,
+)
+from .runtime_presets import (
+    authenticated_runtime_plan, minimal_runtime_plan, production_runtime_plan,
+)
 from .security import mask_sensitive_value
 
 __all__ = [
@@ -142,6 +147,7 @@ __all__ = [
     "SqliteConfig",
     "ShutdownError",
     "StartupCheckError",
+    "StartupFailureMode",
     "TokenValidationError",
     "UnknownServiceError",
     "build_service_log_event",
@@ -149,6 +155,7 @@ __all__ = [
     "assemble_service_runtime",
     "async_check_all_services",
     "async_close_service_clients",
+    "authenticated_runtime_plan",
     "check_all_services",
     "close_service_clients",
     "create_keycloak_client",
@@ -164,6 +171,8 @@ __all__ = [
     "load_service_configs",
     "require_minio_bucket",
     "mask_sensitive_value",
+    "minimal_runtime_plan",
+    "production_runtime_plan",
     "retry_call",
     "validate_runtime_security",
     "validate_service_requirements",

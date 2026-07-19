@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import pytest
+
+import docmesh_py_core as package_root
+from docmesh_py_core import (
+    HealthcheckPolicy,
+    InvalidRuntimePlanError,
+    RuntimePlan,
+    Service,
+    StartupFailureMode,
+)
+from test_docmesh_py_core.conftest import assemble_test_service_runtime
+
+
+pytestmark = [pytest.mark.unit]
+
+
+def test_healthcheck_policy_validates_retry_configuration():
+    with pytest.raises(InvalidRuntimePlanError, match="attempts"):
+        HealthcheckPolicy(attempts=0)
+    with pytest.raises(InvalidRuntimePlanError, match="retry_delay_seconds"):
+        HealthcheckPolicy(retry_delay_seconds=-1)
+
+
+def test_startup_failure_mode_is_exported_from_package_root():
+    assert package_root.StartupFailureMode is StartupFailureMode
+
+
+@pytest.mark.asyncio
+async def test_startup_healthcheck_retries_required_failure_until_success(mock_sqlite_engine):
+    healthcheck = mock_sqlite_engine.test_connection.exec_driver_sql
+    healthcheck.side_effect = [RuntimeError("not ready"), None]
+    plan = RuntimePlan(
+        services=(Service.SQLITE.required(),),
+        healthcheck=HealthcheckPolicy(on_startup=True, attempts=2, retry_delay_seconds=0),
+    )
+
+    runtime = await assemble_test_service_runtime(
+        {"SQLITE_PATH": ":memory:"},
+        plan=plan,
+    )
+
+    assert healthcheck.call_count == 2
+    assert runtime.startup_healthcheck_result is not None
+    assert runtime.startup_healthcheck_result.ok is True
+    await runtime.close()
+    mock_sqlite_engine.dispose.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_report_failure_mode_keeps_runtime_and_exposes_failed_startup_result(mock_sqlite_engine):
+    healthcheck = mock_sqlite_engine.test_connection.exec_driver_sql
+    healthcheck.side_effect = RuntimeError("not ready")
+    plan = RuntimePlan(
+        services=(Service.SQLITE.required(),),
+        healthcheck=HealthcheckPolicy(
+            on_startup=True,
+            failure_mode=StartupFailureMode.REPORT,
+        ),
+    )
+
+    runtime = await assemble_test_service_runtime(
+        {"SQLITE_PATH": ":memory:"},
+        plan=plan,
+    )
+
+    assert runtime.startup_healthcheck_result is not None
+    assert runtime.startup_healthcheck_result.ok is False
+    error = runtime.startup_healthcheck_result.services[0].error
+    assert error is not None
+    assert error.endswith("not ready")
+    await runtime.close()
+    mock_sqlite_engine.dispose.assert_called_once_with()

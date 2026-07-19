@@ -7,6 +7,7 @@ from minio import Minio
 import pytest
 from sqlalchemy.engine import Engine
 
+import docmesh_py_core.service_factories as service_factories
 from docmesh_py_core.factories import (
     NatsConnectionBuilder,
     ServiceClientWrapper,
@@ -63,7 +64,7 @@ def test_service_client_wrapper_unwraps_concrete_client_and_matches_protocol():
     assert isinstance(wrapper, ServiceClientProtocol)
 
 
-def test_create_sqlite_client_creates_wrapper_and_healthcheck():
+def test_create_sqlite_client_creates_wrapper_and_healthcheck(monkeypatch: pytest.MonkeyPatch):
     fake_sqlite_client = Mock(name="sqlite-engine")
     connection = Mock()
     connection.exec_driver_sql.return_value = Mock()
@@ -74,11 +75,9 @@ def test_create_sqlite_client_creates_wrapper_and_healthcheck():
     fake_sqlite_client.dispose = Mock()
 
     sqlite_ctor = Mock(return_value=fake_sqlite_client)
-    sqlite_client = create_sqlite_client(
-        _sqlite_settings().sqlite,
-        client_factory=sqlite_ctor,
-        configure_engine=Mock(),
-    )
+    monkeypatch.setattr(service_factories, "create_engine", sqlite_ctor)
+    monkeypatch.setattr(service_factories, "_configure_sqlite_engine", Mock())
+    sqlite_client = create_sqlite_client(_sqlite_settings().require_sqlite())
 
     assert isinstance(sqlite_client, ServiceClientWrapper)
     assert sqlite_client.client is fake_sqlite_client
