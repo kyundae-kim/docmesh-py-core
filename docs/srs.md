@@ -2,7 +2,7 @@
 
 ## 1. 문서 목적과 적용 범위
 
-이 문서는 docmesh-py-core v0.3.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
+이 문서는 docmesh-py-core v0.4.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
 
 본 SRS의 대상은 Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS 연결을 위한 설정, client 생성, lifecycle, 상태 확인, 인증, 보안, 관측성 기능이다.
 
