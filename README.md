@@ -146,7 +146,7 @@ print(token.token_type, token.expires_in)
 적합한 상황:
 
 - PostgreSQL 한 서비스만 직접 구성함
-- SQLAlchemy `engine_options` 또는 `client_factory`를 직접 제어함
+- SQLAlchemy `engine_options`를 직접 제어함
 - CLI·배치·단위 테스트에서 aggregate lifecycle이 필요하지 않음
 
 기본 순서:
@@ -261,12 +261,6 @@ print(user.sub, user.preferred_username)
 - 헬스/종료: `check_all_services`, `async_check_all_services`, `close_service_clients`, `async_close_service_clients`
 - Keycloak: `KeycloakAuthService`, `KeycloakProvisioner`
 - 에러: `DocMeshError` 기반 설정·조회·가용성·종료 오류와 Keycloak 인증/JWT 오류
-
-자세한 목록은 [docs/api.md](./docs/api.md)를 참고하세요.
-
-- 환경변수와 조건부 필수값: [docs/config.md](./docs/config.md)
-- 복사·응용 가능한 통합 예제: [docs/examples.md](./docs/examples.md)
-- 테스트 marker와 실행 방법: [docs/test.md](./docs/test.md)
 
 ## 설계 요약
 
