@@ -98,8 +98,12 @@ _REQUIRED_WHEN = {
 }
 _PRODUCTION_CONSTRAINTS = {
     Service.KEYCLOAK: {'verify_ssl': 'must be true in production'},
-    Service.MINIO: {'secure': 'must be true in production'},
+    Service.MINIO: {
+        'secure': 'must be true in production',
+        'cert_check': 'must be true in production',
+    },
     Service.MILVUS: {'secure': 'must be true in production'},
+    Service.OLLAMA: {'verify_ssl': 'must be true in production'},
 }
 
 
