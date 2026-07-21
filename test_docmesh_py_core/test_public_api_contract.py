@@ -104,12 +104,55 @@ EXPECTED_PUBLIC_API = {
 }
 
 
-def test_compatibility_modules_remain_importable():
-    config_module = importlib.import_module("docmesh_py_core.config")
-    factories_module = importlib.import_module("docmesh_py_core.factories")
+@pytest.mark.parametrize(
+    ("facade_name", "canonical_name", "symbols"),
+    (
+        (
+            "docmesh_py_core.config",
+            "docmesh_py_core.config_loading",
+            ("ServiceConfigs", "load_available_service_configs", "load_service_configs"),
+        ),
+        (
+            "docmesh_py_core.config",
+            "docmesh_py_core.config_diagnostics",
+            ("diagnose_services", "require_minio_bucket", "validate_service_requirements"),
+        ),
+        (
+            "docmesh_py_core.config",
+            "docmesh_py_core.config_errors",
+            ("ConfigError", "ConfigIssue"),
+        ),
+        (
+            "docmesh_py_core.factories",
+            "docmesh_py_core.service_clients",
+            (
+                "NatsConnectionBuilder",
+                "ServiceClientProtocol",
+                "ServiceClientWrapper",
+                "ServiceClientWrapperError",
+            ),
+        ),
+        (
+            "docmesh_py_core.factories",
+            "docmesh_py_core.service_containers",
+            ("ServiceBundle", "ServiceCloseError", "ServiceRuntime", "close_service_clients"),
+        ),
+        (
+            "docmesh_py_core.factories",
+            "docmesh_py_core.service_assembly",
+            ("assemble_service_runtime", "assemble_services"),
+        ),
+    ),
+)
+def test_compatibility_modules_reexport_canonical_objects(
+    facade_name: str,
+    canonical_name: str,
+    symbols: tuple[str, ...],
+):
+    facade = importlib.import_module(facade_name)
+    canonical = importlib.import_module(canonical_name)
 
-    assert config_module.CommonConfig is docmesh_py_core.CommonConfig
-    assert factories_module.ServiceRuntime is docmesh_py_core.ServiceRuntime
+    assert all(getattr(facade, symbol) is getattr(canonical, symbol) for symbol in symbols)
 
 
 def test_sync_and_async_containers_preserve_public_service_key_types():

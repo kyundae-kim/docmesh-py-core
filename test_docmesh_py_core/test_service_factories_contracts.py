@@ -55,10 +55,6 @@ def test_service_factory_public_signatures_exclude_test_only_hooks(factory):
     assert "engine_options" not in parameters
 
 
-def _sqlite_settings():
-    return load_test_service_configs({"SQLITE_PATH": ":memory:"}, services={"sqlite"})
-
-
 def _settings():
     return load_test_service_configs(complete_service_env())
 
