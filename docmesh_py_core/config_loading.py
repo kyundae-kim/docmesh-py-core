@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 import logging
-import os
 import re
 from typing import Any
 
@@ -143,20 +141,21 @@ def _load_runtime_settings(settings_cls: type[SettingsT]) -> SettingsT:
         raise ConfigError(_rewrite_validation_message(settings_cls, exc), issues=_validation_issues(settings_cls, exc)) from exc
 
 
-def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[str, str]) -> bool:
-    prefix = str(settings_cls.model_config.get('env_prefix', '')).upper()
-    return any(str(key).upper().startswith(prefix) for key in env)
+def _service_is_present(settings_cls: type[DocmeshBaseSettings]) -> bool:
+    return settings_cls.has_environment_values()
 
 
 @log_function_boundary()
-def runtime_security_issues(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> tuple[ConfigIssue, ...]:
+def runtime_security_issues(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None, ollama: OllamaConfig | None=None) -> tuple[ConfigIssue, ...]:
     """Return actionable transport-security issues for the selected environment."""
     if not common.is_production:
         return ()
     checks = (
         ('keycloak', 'KEYCLOAK_VERIFY_SSL', keycloak is not None and not keycloak.verify_ssl),
         ('minio', 'MINIO_SECURE', minio is not None and not minio.secure),
+        ('minio', 'MINIO_CERT_CHECK', minio is not None and not minio.cert_check),
         ('milvus', 'MILVUS_SECURE', milvus is not None and not milvus.secure),
+        ('ollama', 'OLLAMA_VERIFY_SSL', ollama is not None and not ollama.verify_ssl),
     )
     return tuple(
         ConfigIssue(
@@ -172,9 +171,15 @@ def runtime_security_issues(common: CommonConfig, *, keycloak: KeycloakConfig | 
 
 
 @log_function_boundary()
-def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None) -> None:
+def validate_runtime_security(common: CommonConfig, *, keycloak: KeycloakConfig | None=None, minio: MinioConfig | None=None, milvus: MilvusConfig | None=None, ollama: OllamaConfig | None=None) -> None:
     """Reject transport-security settings that are unsafe in production."""
-    issues = runtime_security_issues(common, keycloak=keycloak, minio=minio, milvus=milvus)
+    issues = runtime_security_issues(
+        common,
+        keycloak=keycloak,
+        minio=minio,
+        milvus=milvus,
+        ollama=ollama,
+    )
     if issues:
         raise ConfigError('\n'.join(issue.reason for issue in issues), issues=issues)
 
@@ -192,17 +197,22 @@ def load_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
     )
     selected_services = _normalize_requested_services(services)
     service_configs = ServiceConfigs(common=common, keycloak=(_load_runtime_settings(KeycloakConfig) if 'keycloak' in selected_services else None), postgres=(_load_runtime_settings(PostgresConfig) if 'postgres' in selected_services else None), sqlite=(_load_runtime_settings(SqliteConfig) if 'sqlite' in selected_services else None), minio=(_load_runtime_settings(MinioConfig) if 'minio' in selected_services else None), milvus=(_load_runtime_settings(MilvusConfig) if 'milvus' in selected_services else None), ollama=(_load_runtime_settings(OllamaConfig) if 'ollama' in selected_services else None), langfuse=(_load_runtime_settings(LangfuseConfig) if 'langfuse' in selected_services else None), nats=(_load_runtime_settings(NatsConfig) if 'nats' in selected_services else None))
-    validate_runtime_security(common, keycloak=service_configs.keycloak, minio=service_configs.minio, milvus=service_configs.milvus)
+    validate_runtime_security(
+        common,
+        keycloak=service_configs.keycloak,
+        minio=service_configs.minio,
+        milvus=service_configs.milvus,
+        ollama=service_configs.ollama,
+    )
     return service_configs
 
 
 @log_function_boundary()
 def load_available_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
     """Load candidates whose prefix is present in the process environment."""
-    env = os.environ
     selected_services = _normalize_requested_services(services)
     available_services = {
         service for service in selected_services
-        if _service_is_present(SERVICE_CONFIG_TYPES[Service.parse(service)], env)
+        if _service_is_present(SERVICE_CONFIG_TYPES[Service.parse(service)])
     }
     return load_service_configs(services=available_services)

@@ -18,6 +18,8 @@ def test_diagnosis_reports_secret_safe_defaults_applied_to_complete_service():
     sqlite = diagnosis.services["sqlite"]
     assert sqlite.applied_defaults == {
         "SQLITE_BUSY_TIMEOUT_MS": 5000,
+        "SQLITE_CHECK_SAME_THREAD": False,
+        "SQLITE_ECHO": False,
         "SQLITE_ENABLE_WAL": False,
         "SQLITE_READONLY": False,
     }

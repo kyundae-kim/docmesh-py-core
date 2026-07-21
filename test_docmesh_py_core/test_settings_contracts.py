@@ -29,7 +29,6 @@ from docmesh_py_core.service_assembly import (
 from test_docmesh_py_core.conftest import (
     build_settings,
     load_test_service_configs as load_service_configs,
-    load_test_service_configs as _runtime_load_service_configs,
     service_env,
 )
 
@@ -82,14 +81,14 @@ def test_common_config_defaults():
 
 
 def test_common_config_supports_explicit_security_mode_and_production_aliases():
-    aliases = _runtime_load_service_configs(
+    aliases = load_service_configs(
         {"DOCMESH_ENV": "production-eu", "DOCMESH_PRODUCTION_ALIASES": "prod,production,production-eu"},
         services=set(),
     )
-    development = _runtime_load_service_configs(
+    development = load_service_configs(
         {"DOCMESH_ENV": "production", "DOCMESH_SECURITY_MODE": "development"}, services=set(),
     )
-    production = _runtime_load_service_configs(
+    production = load_service_configs(
         {"DOCMESH_ENV": "custom", "DOCMESH_SECURITY_MODE": "production"}, services=set(),
     )
 
@@ -220,9 +219,14 @@ def test_load_settings_rejects_blank_required_values():
         ("postgres", "POSTGRES_POOL_SIZE", "0"),
         ("sqlite", "SQLITE_READONLY", "sometimes"),
         ("sqlite", "SQLITE_BUSY_TIMEOUT_MS", "-1"),
+        ("postgres", "POSTGRES_POOL_RECYCLE_SECONDS", "-2"),
+        ("langfuse", "LANGFUSE_FLUSH_AT", "0"),
+        ("langfuse", "LANGFUSE_SAMPLE_RATE", "1.1"),
+        ("nats", "NATS_RECONNECT_TIME_WAIT_SECONDS", "0"),
+        ("nats", "NATS_MAX_OUTSTANDING_PINGS", "0"),
     ),
 )
-def test_load_settings_rejects_invalid_booleans_and_ranges(
+def test_invalid_settings_are_rejected_before_client_creation(
     service: str,
     env_key: str,
     invalid_value: str,

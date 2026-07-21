@@ -126,10 +126,7 @@ async def test_assemble_service_runtime_accepts_plan_as_its_only_policy_input(mo
     await runtime.close()
     mock_sqlite_engine.dispose.assert_called_once_with()
 
-    assert tuple(inspect.signature(assemble_service_runtime).parameters) == (
-        "plan",
-        "engine_options",
-    )
+    assert tuple(inspect.signature(assemble_service_runtime).parameters) == ("plan",)
 
 
 def test_diagnose_services_accepts_runtime_plan_as_its_only_selection_input():

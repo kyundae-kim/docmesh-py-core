@@ -78,57 +78,48 @@ def _environment_requirements(
     return tuple(requirements)
 
 
+_SERVICE_FACTORIES: dict[Service, Callable[[Any], Any]] = {
+    Service.KEYCLOAK: create_keycloak_client,
+    Service.POSTGRES: create_postgres_client,
+    Service.SQLITE: create_sqlite_client,
+    Service.MINIO: create_minio_client,
+    Service.MILVUS: create_milvus_client,
+    Service.OLLAMA: create_ollama_client,
+    Service.LANGFUSE: create_langfuse_client,
+    Service.NATS: create_nats_client,
+}
+_REQUIRED_WHEN = {
+    Service.KEYCLOAK: {'client_secret': 'KEYCLOAK_CLIENT_PUBLIC=false'},
+    Service.LANGFUSE: {
+        'host': 'LANGFUSE_ENABLED=true',
+        'public_key': 'LANGFUSE_ENABLED=true',
+        'secret_key': 'LANGFUSE_ENABLED=true',
+    },
+}
+_PRODUCTION_CONSTRAINTS = {
+    Service.KEYCLOAK: {'verify_ssl': 'must be true in production'},
+    Service.MINIO: {
+        'secure': 'must be true in production',
+        'cert_check': 'must be true in production',
+    },
+    Service.MILVUS: {'secure': 'must be true in production'},
+    Service.OLLAMA: {'verify_ssl': 'must be true in production'},
+}
+
+
 SERVICE_CATALOG = MappingProxyType({
-    Service.KEYCLOAK: ServiceDescriptor(
-        Service.KEYCLOAK, SERVICE_CONFIG_TYPES[Service.KEYCLOAK], create_keycloak_client, True, 0,
-        _environment_requirements(
-            SERVICE_CONFIG_TYPES[Service.KEYCLOAK],
-            required_when={'client_secret': 'KEYCLOAK_CLIENT_PUBLIC=false'},
-            production_constraints={'verify_ssl': 'must be true in production'},
+    service: ServiceDescriptor(
+        service=service,
+        config_type=config_type,
+        factory=_SERVICE_FACTORIES[service],
+        supports_sync_runtime=service is not Service.NATS,
+        order=order,
+        environment=_environment_requirements(
+            config_type,
+            required_when=_REQUIRED_WHEN.get(service),
+            production_constraints=_PRODUCTION_CONSTRAINTS.get(service),
+            force_required=(frozenset({'servers'}) if service is Service.NATS else frozenset()),
         ),
-    ),
-    Service.POSTGRES: ServiceDescriptor(
-        Service.POSTGRES, SERVICE_CONFIG_TYPES[Service.POSTGRES], create_postgres_client, True, 1,
-        _environment_requirements(SERVICE_CONFIG_TYPES[Service.POSTGRES]),
-    ),
-    Service.SQLITE: ServiceDescriptor(
-        Service.SQLITE, SERVICE_CONFIG_TYPES[Service.SQLITE], create_sqlite_client, True, 2,
-        _environment_requirements(SERVICE_CONFIG_TYPES[Service.SQLITE]),
-    ),
-    Service.MINIO: ServiceDescriptor(
-        Service.MINIO, SERVICE_CONFIG_TYPES[Service.MINIO], create_minio_client, True, 3,
-        _environment_requirements(
-            SERVICE_CONFIG_TYPES[Service.MINIO],
-            production_constraints={'secure': 'must be true in production'},
-        ),
-    ),
-    Service.MILVUS: ServiceDescriptor(
-        Service.MILVUS, SERVICE_CONFIG_TYPES[Service.MILVUS], create_milvus_client, True, 4,
-        _environment_requirements(
-            SERVICE_CONFIG_TYPES[Service.MILVUS],
-            production_constraints={'secure': 'must be true in production'},
-        ),
-    ),
-    Service.OLLAMA: ServiceDescriptor(
-        Service.OLLAMA, SERVICE_CONFIG_TYPES[Service.OLLAMA], create_ollama_client, True, 5,
-        _environment_requirements(SERVICE_CONFIG_TYPES[Service.OLLAMA]),
-    ),
-    Service.LANGFUSE: ServiceDescriptor(
-        Service.LANGFUSE, SERVICE_CONFIG_TYPES[Service.LANGFUSE], create_langfuse_client, True, 6,
-        _environment_requirements(
-            SERVICE_CONFIG_TYPES[Service.LANGFUSE],
-            required_when={
-                'host': 'LANGFUSE_ENABLED=true',
-                'public_key': 'LANGFUSE_ENABLED=true',
-                'secret_key': 'LANGFUSE_ENABLED=true',
-            },
-        ),
-    ),
-    Service.NATS: ServiceDescriptor(
-        Service.NATS, SERVICE_CONFIG_TYPES[Service.NATS], create_nats_client, False, 7,
-        _environment_requirements(
-            SERVICE_CONFIG_TYPES[Service.NATS],
-            force_required=frozenset({'servers'}),
-        ),
-    ),
+    )
+    for order, (service, config_type) in enumerate(SERVICE_CONFIG_TYPES.items())
 })

@@ -149,6 +149,10 @@ class NatsConnectionBuilder:
     name: str
     connect_timeout_seconds: int
     max_reconnect_attempts: int
+    reconnect_time_wait_seconds: float = 2.0
+    ping_interval_seconds: int = 120
+    max_outstanding_pings: int = 2
+    no_echo: bool = False
     service_name: str = field(default='nats', init=False)
     user: str | None = None
     password: str | None = None
@@ -164,6 +168,10 @@ class NatsConnectionBuilder:
             'name': self.name,
             'connect_timeout': self.connect_timeout_seconds,
             'max_reconnect_attempts': self.max_reconnect_attempts,
+            'reconnect_time_wait': self.reconnect_time_wait_seconds,
+            'ping_interval': self.ping_interval_seconds,
+            'max_outstanding_pings': self.max_outstanding_pings,
+            'no_echo': self.no_echo,
         }
         if self.user is not None:
             kwargs['user'] = self.user

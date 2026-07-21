@@ -12,7 +12,7 @@
 
 ## 지원 범위
 
-v0.4.0 기준 주요 기능:
+v0.5.0 기준 주요 기능:
 
 - 환경변수 기반 설정 로딩 및 검증
 - 네트워크 연결 전 설정 진단과 typed `RuntimePlan`
@@ -36,7 +36,7 @@ uv add git+https://github.com/kyundae-kim/docmesh-py-core.git
 
 ```bash
 uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@main
-uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.4.0
+uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.5.0
 ```
 
 ### 저장소를 직접 열어 작업할 때
@@ -105,7 +105,6 @@ startup healthcheck는 `RuntimePlan.healthcheck`만 제어합니다. `DOCMESH_HE
 
 #### 대표 plan preset과 서비스 카탈로그
 
-- `minimal_runtime_plan()`: 필수 SQLite 하나로 시작하는 로컬 최소 구성
 - `production_runtime_plan(services)`: 선언한 서비스를 모두 필수로 두고 병렬 startup check, timeout, 3회 재시도를 적용하는 운영 구성
 - `authenticated_runtime_plan(services)`: Keycloak을 필수 서비스로 추가하고 나머지 선택의 required/optional 의미를 유지하는 인증 포함 구성
 

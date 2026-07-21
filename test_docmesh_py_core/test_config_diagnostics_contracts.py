@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import docmesh_py_core as package_root
+import docmesh_py_core.config_diagnostics as config_diagnostics
 import pytest
 
 from docmesh_py_core.config import (
@@ -29,6 +31,13 @@ from test_docmesh_py_core.conftest import (
 
 
 pytestmark = [pytest.mark.unit]
+
+
+def test_config_diagnostics_does_not_access_os_environ_directly():
+    source = inspect.getsource(config_diagnostics)
+
+    assert "import os" not in source
+    assert "os.environ" not in source
 
 
 def test_config_issue_serializes_its_public_fields():
@@ -187,6 +196,44 @@ def test_validate_runtime_security_rejects_disabled_ssl_in_production():
         validate_runtime_security(common, keycloak=keycloak)
 
     assert "SSL verification" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ("service", "env", "expected_env_key"),
+    (
+        (
+            "minio",
+            {
+                "MINIO_ENDPOINT": "minio.example.com:9000",
+                "MINIO_ACCESS_KEY": "access",
+                "MINIO_SECRET_KEY": "secret",
+                "MINIO_SECURE": "true",
+                "MINIO_CERT_CHECK": "false",
+            },
+            "MINIO_CERT_CHECK",
+        ),
+        (
+            "ollama",
+            {
+                "OLLAMA_HOST": "https://ollama.example.com",
+                "OLLAMA_VERIFY_SSL": "false",
+            },
+            "OLLAMA_VERIFY_SSL",
+        ),
+    ),
+)
+def test_sdk_tls_extension_options_cannot_disable_verification_in_production(
+    service: str,
+    env: dict[str, str],
+    expected_env_key: str,
+):
+    with pytest.raises(ConfigError) as exc_info:
+        load_service_configs(
+            {"DOCMESH_ENV": "production", **env},
+            services={service},
+        )
+
+    assert exc_info.value.issues[0].env_key == expected_env_key
 
 
 def test_ssl_verification_cannot_be_disabled_in_production():
