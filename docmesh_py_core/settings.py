@@ -5,7 +5,7 @@ from types import MappingProxyType
 from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import BaseSettings, EnvSettingsSource, NoDecode, SettingsConfigDict
 
 from .runtime_plan import Service
 
@@ -32,6 +32,11 @@ class DocmeshBaseSettings(BaseSettings):
     def env_key(cls, field_name: str) -> str:
         prefix = cls.model_config.get('env_prefix', '')
         return f'{prefix}{field_name.upper()}'
+
+    @classmethod
+    def has_environment_values(cls) -> bool:
+        """Return whether the settings model has any recognized process-env values."""
+        return bool(EnvSettingsSource(cls)())
 
     @field_validator('*', mode='before')
     @classmethod

@@ -41,7 +41,7 @@ def diagnose_services(
     selected_services: set[str] = set()
     for service in sorted(candidate_services):
         settings_cls = SERVICE_CONFIG_TYPES[Service.parse(service)]
-        if not _service_is_present(settings_cls, env):
+        if not _service_is_present(settings_cls):
             diagnoses[service] = ServiceConfigurationDiagnosis(service=service, state='absent')
             continue
         try:

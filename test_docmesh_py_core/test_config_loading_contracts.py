@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import inspect
 import docmesh_py_core as package_root
+import docmesh_py_core.config_loading as config_loading
 import pytest
 
 from docmesh_py_core.config import (
     ConfigError,
     ConfigIssue,
     ServiceConfigs,
+    SqliteConfig,
 )
 from test_docmesh_py_core.conftest import (
     load_test_available_service_configs as load_available_service_configs,
@@ -39,6 +41,21 @@ def test_load_service_configs_reads_process_environment(monkeypatch: pytest.Monk
 
     assert settings.sqlite is not None
     assert settings.sqlite.path == ":memory:"
+
+
+def test_service_config_detects_its_own_process_environment(monkeypatch: pytest.MonkeyPatch):
+    assert SqliteConfig.has_environment_values() is False
+
+    monkeypatch.setenv("SQLITE_PATH", ":memory:")
+
+    assert SqliteConfig.has_environment_values() is True
+
+
+def test_config_loading_does_not_access_os_environ_directly():
+    source = inspect.getsource(config_loading)
+
+    assert "import os" not in source
+    assert "os.environ" not in source
 
 
 def test_load_available_service_configs_returns_none_for_absent_services():

@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 import logging
-import os
 import re
 from typing import Any
 
@@ -143,9 +141,8 @@ def _load_runtime_settings(settings_cls: type[SettingsT]) -> SettingsT:
         raise ConfigError(_rewrite_validation_message(settings_cls, exc), issues=_validation_issues(settings_cls, exc)) from exc
 
 
-def _service_is_present(settings_cls: type[DocmeshBaseSettings], env: Mapping[str, str]) -> bool:
-    prefix = str(settings_cls.model_config.get('env_prefix', '')).upper()
-    return any(str(key).upper().startswith(prefix) for key in env)
+def _service_is_present(settings_cls: type[DocmeshBaseSettings]) -> bool:
+    return settings_cls.has_environment_values()
 
 
 @log_function_boundary()
@@ -213,10 +210,9 @@ def load_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
 @log_function_boundary()
 def load_available_service_configs(*, services: set[str] | None=None) -> ServiceConfigs:
     """Load candidates whose prefix is present in the process environment."""
-    env = os.environ
     selected_services = _normalize_requested_services(services)
     available_services = {
         service for service in selected_services
-        if _service_is_present(SERVICE_CONFIG_TYPES[Service.parse(service)], env)
+        if _service_is_present(SERVICE_CONFIG_TYPES[Service.parse(service)])
     }
     return load_service_configs(services=available_services)
