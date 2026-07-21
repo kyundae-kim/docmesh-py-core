@@ -3,12 +3,12 @@ from __future__ import annotations
 import pytest
 
 import docmesh_py_core as package_root
+from docmesh_py_core import runtime_presets
 from docmesh_py_core import (
     SERVICE_CATALOG,
     Service,
     StartupFailureMode,
     authenticated_runtime_plan,
-    minimal_runtime_plan,
     production_runtime_plan,
 )
 
@@ -35,14 +35,6 @@ def test_catalog_exposes_required_optional_default_and_production_metadata():
     assert minio["MINIO_SECURE"].production_constraint == "must be true in production"
 
 
-def test_minimal_runtime_plan_is_copyable_local_sqlite_preset():
-    plan = minimal_runtime_plan()
-
-    assert plan.selected_services == frozenset({Service.SQLITE})
-    assert plan.required_services == frozenset({Service.SQLITE})
-    assert plan.healthcheck.on_startup is False
-
-
 def test_production_runtime_plan_requires_declared_services_and_strict_startup_checks():
     plan = production_runtime_plan((Service.POSTGRES, "minio"))
 
@@ -61,7 +53,8 @@ def test_authenticated_runtime_plan_adds_required_keycloak_without_changing_othe
     assert plan.selected_services == frozenset({Service.KEYCLOAK, Service.POSTGRES})
 
 
-def test_runtime_presets_are_exported_from_package_root():
-    assert package_root.minimal_runtime_plan is minimal_runtime_plan
+def test_runtime_presets_exclude_removed_minimal_plan():
+    assert not hasattr(runtime_presets, "minimal_runtime_plan")
+    assert not hasattr(package_root, "minimal_runtime_plan")
     assert package_root.production_runtime_plan is production_runtime_plan
     assert package_root.authenticated_runtime_plan is authenticated_runtime_plan

@@ -84,7 +84,7 @@ from .runtime_plan import (
     HealthcheckPolicy, RuntimePlan, Service, ServiceSelection, StartupFailureMode,
 )
 from .runtime_presets import (
-    authenticated_runtime_plan, minimal_runtime_plan, production_runtime_plan,
+    authenticated_runtime_plan, production_runtime_plan,
 )
 from .security import mask_sensitive_value
 
@@ -171,7 +171,6 @@ __all__ = [
     "load_service_configs",
     "require_minio_bucket",
     "mask_sensitive_value",
-    "minimal_runtime_plan",
     "production_runtime_plan",
     "retry_call",
     "validate_runtime_security",

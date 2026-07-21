@@ -11,11 +11,6 @@ from .runtime_plan import (
 )
 
 
-def minimal_runtime_plan() -> RuntimePlan:
-    """Return the smallest local runtime preset backed by required SQLite."""
-    return RuntimePlan(services=(Service.SQLITE.required(),))
-
-
 def production_runtime_plan(services: Iterable[Service | str]) -> RuntimePlan:
     """Require declared production services with strict retried startup checks."""
     selections = tuple(Service.parse(service).required() for service in services)

@@ -105,7 +105,6 @@ startup healthcheck는 `RuntimePlan.healthcheck`만 제어합니다. `DOCMESH_HE
 
 #### 대표 plan preset과 서비스 카탈로그
 
-- `minimal_runtime_plan()`: 필수 SQLite 하나로 시작하는 로컬 최소 구성
 - `production_runtime_plan(services)`: 선언한 서비스를 모두 필수로 두고 병렬 startup check, timeout, 3회 재시도를 적용하는 운영 구성
 - `authenticated_runtime_plan(services)`: Keycloak을 필수 서비스로 추가하고 나머지 선택의 required/optional 의미를 유지하는 인증 포함 구성
 
