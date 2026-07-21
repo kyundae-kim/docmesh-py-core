@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import docmesh_py_core as package_root
+import docmesh_py_core.config_diagnostics as config_diagnostics
 import pytest
 
 from docmesh_py_core.config import (
@@ -29,6 +31,13 @@ from test_docmesh_py_core.conftest import (
 
 
 pytestmark = [pytest.mark.unit]
+
+
+def test_config_diagnostics_does_not_access_os_environ_directly():
+    source = inspect.getsource(config_diagnostics)
+
+    assert "import os" not in source
+    assert "os.environ" not in source
 
 
 def test_config_issue_serializes_its_public_fields():

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
-import os
 from typing import Literal
 
 from .config_errors import (
@@ -26,7 +24,6 @@ def diagnose_services(
     selection_mode: Literal['auto', 'explicit', 'strict'] = 'auto',
 ) -> EnvironmentDiagnosis:
     """Diagnose process-environment configuration for a typed runtime plan."""
-    env = os.environ
     if selection_mode not in {'auto', 'explicit', 'strict'}:
         raise ConfigError(f'Unsupported selection mode: {selection_mode}')
 
@@ -77,7 +74,7 @@ def diagnose_services(
     ))
     common = _load_runtime_settings(CommonConfig)
     if common.is_production:
-        issues.extend(_production_placeholder_issues(env, selected_services))
+        issues.extend(_production_placeholder_issues(loaded_configs))
         keycloak = loaded_configs.get('keycloak')
         minio = loaded_configs.get('minio')
         milvus = loaded_configs.get('milvus')
@@ -110,34 +107,38 @@ def _applied_defaults(config: DocmeshBaseSettings) -> dict[str, object]:
 
 
 def _production_placeholder_issues(
-    env: Mapping[str, str],
-    selected_services: set[str],
+    configs: dict[str, DocmeshBaseSettings],
 ) -> tuple[ConfigIssue, ...]:
     """Return secret-safe issues for placeholder values forbidden in production."""
-    normalized = {str(key).upper(): str(value).strip().lower() for key, value in env.items()}
     placeholder_tokens = ('replace-me', 'changeme', 'change-me', 'placeholder')
     secret_markers = ('PASSWORD', 'SECRET', 'TOKEN', 'ACCESS_KEY', 'PUBLIC_KEY')
     endpoint_markers = ('URL', 'URI', 'HOST', 'ENDPOINT', 'SERVERS', 'DSN')
     issues: list[ConfigIssue] = []
-    for key, value in normalized.items():
-        prefix = key.split('_', 1)[0].lower()
-        if prefix not in selected_services:
-            continue
-        is_secret_placeholder = any(marker in key for marker in secret_markers) and any(
-            token in value for token in placeholder_tokens
-        )
-        is_endpoint_placeholder = any(marker in key for marker in endpoint_markers) and (
-            'example.com' in value or 'localhost' in value or '127.0.0.1' in value
-        )
-        if not is_secret_placeholder and not is_endpoint_placeholder:
-            continue
-        issues.append(ConfigIssue(
-            service=prefix,
-            env_key=key,
-            reason='Placeholder configuration is not allowed in production',
-            error_type='production_placeholder',
-            remediation=f'Set {key} to a production value',
-        ))
+    for service, config in configs.items():
+        for field_name in type(config).model_fields:
+            configured_value = getattr(config, field_name)
+            if configured_value is None:
+                continue
+            key = type(config).env_key(field_name)
+            if isinstance(configured_value, list):
+                value = ','.join(str(item) for item in configured_value).strip().lower()
+            else:
+                value = str(configured_value).strip().lower()
+            is_secret_placeholder = any(marker in key for marker in secret_markers) and any(
+                token in value for token in placeholder_tokens
+            )
+            is_endpoint_placeholder = any(marker in key for marker in endpoint_markers) and (
+                'example.com' in value or 'localhost' in value or '127.0.0.1' in value
+            )
+            if not is_secret_placeholder and not is_endpoint_placeholder:
+                continue
+            issues.append(ConfigIssue(
+                service=service,
+                env_key=key,
+                reason='Placeholder configuration is not allowed in production',
+                error_type='production_placeholder',
+                remediation=f'Set {key} to a production value',
+            ))
     return tuple(issues)
 
 
