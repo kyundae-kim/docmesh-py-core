@@ -57,6 +57,7 @@
 | FR-1.10 | 서비스 선택, 필수 서비스, 대안 그룹, 운영 환경의 예제값·placeholder 위험 및 transport 보안 위반을 시작 전에 검증할 수 있어야 한다. |
 | FR-1.11 | 서비스 설정 객체는 인자 없이 프로세스 환경변수에서만 생성되어야 하며, 생성자에 전달된 mapping 또는 개별 값은 거부해야 한다. |
 | FR-1.12 | 대안 서비스 그룹 진단의 strict 선택 모드는 같은 그룹에서 둘 이상이 구성된 모호한 상태를 오류로 보고해야 한다. |
+| FR-1.13 | 각 서비스 설정은 해당 SDK가 지원하는 연결·전송·재시도·pool 등 문서화된 서비스별 옵션과 SDK 확장 옵션을 환경변수에서 typed 값으로 읽고 검증할 수 있어야 한다. 임의의 mapping, factory kwargs 또는 검증되지 않은 옵션 전달로 SDK 설정을 우회하면 안 된다. |
 
 ### FR-2. 서비스 client 생성과 lifecycle 조립
 
@@ -66,7 +67,7 @@
 | FR-2.2 | 각 서비스는 다른 서비스의 생성 여부와 독립적으로 생성할 수 있어야 한다. |
 | FR-2.3 | 서비스별 연결 생성 기능은 해당 SDK 연결 객체 또는 상태 확인·종료를 제공하는 wrapper를 생성해야 한다. |
 | FR-2.4 | PostgreSQL과 SQLite는 각각 별도 연결 생성 경로를 사용해야 한다. |
-| FR-2.5 | PostgreSQL과 SQLite factory는 제품별 SQLAlchemy engine 옵션 및 connect arguments 확장을 지원해야 한다. |
+| FR-2.5 | PostgreSQL과 SQLite factory는 각 서비스 설정에서 검증된 SQLAlchemy engine 옵션 및 connect arguments 확장만 적용해야 한다. factory 호출자의 임의 kwargs는 허용하면 안 된다. |
 | FR-2.6 | NATS 연결은 실제 네트워크 연결을 연결, ping 또는 상태 확인을 요청하는 시점까지 지연해야 한다. |
 | FR-2.7 | 종료가 필요한 연결 객체는 명시적인 종료 기능을 제공해야 한다. |
 | FR-2.8 | 동기 조립은 선택 서비스의 설정, 연결 객체, 상태 확인 및 일괄 종료 기능을 가진 결과를 생성해야 한다. |
@@ -76,6 +77,7 @@
 | FR-2.12 | 실행 환경에 저장되는 동기 wrapper와 NATS connection builder는 서비스명, 상태 확인, 종료 기능을 공통으로 제공해야 한다. |
 | FR-2.13 | 일반 애플리케이션의 표준 bootstrap은 `RuntimePlan`을 입력으로 받는 비동기 조립 경로여야 한다. 동기 조립은 NATS를 포함하면 안 되며, NATS가 필요하면 비동기 조립 경로로 안내해야 한다. |
 | FR-2.14 | NATS factory는 연결을 즉시 열지 않는 builder를 반환해야 한다. builder의 상태 확인은 임시 연결을 열어 flush 또는 동등한 ping을 수행한 뒤 해당 연결을 종료해야 한다. |
+| FR-2.15 | 모든 서비스 factory는 해당 서비스 설정에 정의된 연결 옵션과 SDK 확장 옵션을 생성 시 적용해야 하며, 지원하지 않거나 검증에 실패한 옵션은 연결 생성 전에 설정 오류로 보고해야 한다. |
 
 ### FR-3. 서비스 조립 계획과 선택 정책
 
@@ -182,7 +184,7 @@
 | NFR-1 | 라이브러리는 Python 3.11 이상을 지원해야 한다. |
 | NFR-2 | 서비스 healthcheck는 독립적으로 실행 가능해야 하며 집계 시 병렬 실행을 지원해야 한다. |
 | NFR-3 | 반복 연결·종료 후 client 또는 connection 자원이 누수되면 안 된다. |
-| NFR-4 | PostgreSQL 연결 pool과 NATS 재연결 정책은 설정·SDK 확장 경로로 조정 가능해야 한다. |
+| NFR-4 | PostgreSQL 연결 pool, NATS 재연결 정책 및 각 서비스의 문서화된 SDK 확장 옵션은 환경변수 기반의 typed 서비스 설정으로 조정 가능해야 한다. |
 | NFR-5 | 라이브러리는 소비 애플리케이션의 이벤트 루프를 임의로 생성하거나 종료하면 안 된다. |
 | NFR-6 | 외부 서비스 없이 환경변수 validation, 진단, 마스킹, logging, runtime plan을 단위 테스트할 수 있어야 한다. |
 | NFR-7 | 실제 외부 서비스 연동 검증은 pytest `integration` marker로 단위 테스트와 분리해야 한다. |
@@ -193,7 +195,7 @@
 
 | 인수 기준 | 추적 요구사항 |
 | --- | --- |
-| 8개 서비스 설정 객체의 생성과 선택 로딩 | FR-1, FR-2 |
+| 8개 서비스 설정 객체의 생성, 선택 로딩 및 서비스별 연결·SDK 확장 옵션 검증 | FR-1, FR-2 |
 | 필수 환경변수 누락, 공백, 타입·범위 오류, partial 설정 진단 및 인자 주입 거부 | FR-1 |
 | runtime plan 선택·대안 그룹·timeout·재시도 정책 거부와 preset 동작 | FR-3 |
 | PostgreSQL/SQLite factory 및 SQLite 메모리·읽기 전용·경로 동작 | FR-2, FR-4 |

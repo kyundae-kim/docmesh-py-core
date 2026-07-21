@@ -70,12 +70,13 @@ Keycloak 기반 인증 흐름과 라이브러리가 제어하는 진단·로그 
 
 ### G-5. 애플리케이션별 선택권 유지
 
-공통 라이브러리는 합리적인 기본 경로를 제공하되, 제품마다 필요한 서비스, startup healthcheck 정책, SDK 확장 옵션을 선택할 수 있어야 한다.
+공통 라이브러리는 합리적인 기본 경로를 제공하되, 제품마다 필요한 서비스, startup healthcheck 정책, 서비스별 연결 옵션 및 SDK 확장 옵션을 선택할 수 있어야 한다.
 
 **성공 상태**
 
 - 권장 경로는 runtime-plan-first이지만, CLI·배치·테스트·세부 SDK 제어에는 서비스별 direct API를 사용할 수 있다.
 - MinIO bucket 검증과 healthcheck 실행 정책은 소비 애플리케이션이 선택한다.
+- 서비스별로 필요한 연결·SDK 확장 옵션은 문서화된 환경변수 설정으로 선택하며, 연결 factory 호출마다 임의 kwargs를 전달하지 않는다.
 - 외부 서비스의 업무 리소스 정책은 라이브러리가 강제하지 않는다.
 
 ## 5. 대상 사용자와 사용 맥락
@@ -104,6 +105,7 @@ Keycloak 기반 인증 흐름과 라이브러리가 제어하는 진단·로그 
 ### 제공하는 제품 역량
 
 - 환경변수 기반 설정 로딩, 진단, 요구 조합 검증
+- 서비스별 연결 옵션 및 SDK 확장 설정의 환경변수 기반 파싱·검증
 - `RuntimePlan`, 서비스 카탈로그 및 재사용 가능한 runtime preset을 통한 선언형 bootstrap
 - 서비스별 client factory와 동기/비동기 lifecycle assembly
 - 서비스별 및 집계 healthcheck
