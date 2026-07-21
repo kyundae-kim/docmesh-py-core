@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -32,27 +31,36 @@ def create_keycloak_client(config: KeycloakConfig) -> ServiceClientWrapper:
 
 
 @log_function_boundary()
-def create_postgres_client(config: PostgresConfig, *, engine_options: Mapping[str, Any] | None=None) -> ServiceClientWrapper[Engine]:
+def create_postgres_client(config: PostgresConfig) -> ServiceClientWrapper[Engine]:
     """Create a wrapped SQLAlchemy PostgreSQL engine owned by the caller."""
-    options = _merge_engine_options(
-        {
-            'pool_size': config.pool_size,
-            'max_overflow': config.max_overflow,
-            'connect_args': {'connect_timeout': config.connect_timeout_seconds, 'sslmode': config.sslmode},
-        },
-        engine_options,
-    )
+    connect_args = {
+        'connect_timeout': config.connect_timeout_seconds,
+        'sslmode': config.sslmode,
+    }
+    if config.application_name is not None:
+        connect_args['application_name'] = config.application_name
+    options = {
+        'pool_size': config.pool_size,
+        'max_overflow': config.max_overflow,
+        'pool_pre_ping': config.pool_pre_ping,
+        'pool_recycle': config.pool_recycle_seconds,
+        'echo': config.echo,
+        'connect_args': connect_args,
+    }
     client = create_engine(_postgres_url(config), **options)
     return ServiceClientWrapper(client=client, service_name='postgres', healthcheck=lambda: _check_postgres(client), close_fn=client.dispose)
 
 
 @log_function_boundary()
-def create_sqlite_client(config: SqliteConfig, *, engine_options: Mapping[str, Any] | None=None) -> ServiceClientWrapper[Engine]:
+def create_sqlite_client(config: SqliteConfig) -> ServiceClientWrapper[Engine]:
     """Create a wrapped SQLite engine and install configured pragmas."""
-    options = _merge_engine_options(
-        {'connect_args': {'timeout': config.busy_timeout_ms / 1000, 'check_same_thread': False}},
-        engine_options,
-    )
+    options = {
+        'echo': config.echo,
+        'connect_args': {
+            'timeout': config.busy_timeout_ms / 1000,
+            'check_same_thread': config.check_same_thread,
+        },
+    }
     client = create_engine(_sqlite_url(config), **options)
     _configure_sqlite_engine(client, config)
     return ServiceClientWrapper(client=client, service_name='sqlite', healthcheck=lambda: _check_postgres(client), close_fn=client.dispose)
@@ -67,7 +75,7 @@ def create_minio_client(config: MinioConfig) -> ServiceClientWrapper[Minio]:
         secret_key=config.secret_key,
         secure=config.secure,
         region=config.region,
-        cert_check=config.secure,
+        cert_check=config.cert_check,
     )
     return ServiceClientWrapper(
         client=client,
@@ -89,6 +97,7 @@ def create_milvus_client(config: MilvusConfig) -> ServiceClientWrapper[MilvusCli
         token=config.token or '',
         db_name=config.db_name,
         timeout=config.request_timeout_seconds,
+        secure=config.secure,
     )
     return ServiceClientWrapper(
         client=client,
@@ -106,7 +115,12 @@ def create_milvus_client(config: MilvusConfig) -> ServiceClientWrapper[MilvusCli
 @log_function_boundary()
 def create_ollama_client(config: OllamaConfig) -> ServiceClientWrapper[OllamaClient]:
     """Create a wrapped Ollama client with a process-list health probe."""
-    client = OllamaClient(host=config.host, timeout=config.request_timeout_seconds)
+    client = OllamaClient(
+        host=config.host,
+        timeout=config.request_timeout_seconds,
+        verify=config.verify_ssl,
+        follow_redirects=config.follow_redirects,
+    )
     return ServiceClientWrapper(
         client=client,
         service_name='ollama',
@@ -131,7 +145,11 @@ def create_langfuse_client(config: LangfuseConfig) -> ServiceClientWrapper | Non
         timeout=config.request_timeout_seconds,
         environment=config.environment,
         release=config.release,
-        tracing_enabled=True,
+        debug=config.debug,
+        tracing_enabled=config.tracing_enabled,
+        flush_at=config.flush_at,
+        flush_interval=config.flush_interval_seconds,
+        sample_rate=config.sample_rate,
     )
     return ServiceClientWrapper(client=client, service_name='langfuse', healthcheck=client.auth_check, close_fn=client.flush)
 
@@ -144,25 +162,16 @@ def create_nats_client(config: NatsConfig) -> NatsConnectionBuilder:
         name=config.name,
         connect_timeout_seconds=config.connect_timeout_seconds,
         max_reconnect_attempts=config.max_reconnect_attempts,
+        reconnect_time_wait_seconds=config.reconnect_time_wait_seconds,
+        ping_interval_seconds=config.ping_interval_seconds,
+        max_outstanding_pings=config.max_outstanding_pings,
+        no_echo=config.no_echo,
         user=config.user,
         password=config.password,
         token=config.token,
         creds_file=config.creds_file,
         _connect_fn=nats_connect,
     )
-
-
-def _merge_engine_options(defaults: Mapping[str, Any], overrides: Mapping[str, Any] | None) -> dict[str, Any]:
-    merged = dict(defaults)
-    if not overrides:
-        return merged
-    override_values = dict(overrides)
-    if 'connect_args' in override_values:
-        merged_connect_args = dict(merged.get('connect_args', {}))
-        merged_connect_args.update(dict(override_values.pop('connect_args')))
-        merged['connect_args'] = merged_connect_args
-    merged.update(override_values)
-    return merged
 
 
 def _postgres_url(config: PostgresConfig) -> str | URL:

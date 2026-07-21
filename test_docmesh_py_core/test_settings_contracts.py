@@ -236,6 +236,30 @@ def test_load_settings_rejects_invalid_booleans_and_ranges(
     assert env_key in str(exc_info.value)
 
 
+@pytest.mark.parametrize(
+    ("service", "env_key", "invalid_value"),
+    (
+        ("postgres", "POSTGRES_POOL_RECYCLE_SECONDS", "-2"),
+        ("langfuse", "LANGFUSE_FLUSH_AT", "0"),
+        ("langfuse", "LANGFUSE_SAMPLE_RATE", "1.1"),
+        ("nats", "NATS_RECONNECT_TIME_WAIT_SECONDS", "0"),
+        ("nats", "NATS_MAX_OUTSTANDING_PINGS", "0"),
+    ),
+)
+def test_sdk_extension_options_are_validated_before_client_creation(
+    service: str,
+    env_key: str,
+    invalid_value: str,
+):
+    with pytest.raises(ConfigError) as exc_info:
+        load_service_configs(
+            service_env(service, overrides={env_key: invalid_value}),
+            services={service},
+        )
+
+    assert env_key in str(exc_info.value)
+
+
 def test_keycloak_confidential_client_requires_client_secret():
     with pytest.raises(ConfigError) as exc_info:
         load_service_configs(

@@ -15,7 +15,7 @@ from .function_logging import log_function_boundary
 from .runtime_plan import RuntimePlan, Service
 from .settings import (
     CommonConfig, DocmeshBaseSettings, KeycloakConfig, MilvusConfig, MinioConfig,
-    SERVICE_CONFIG_TYPES, SUPPORTED_SERVICES,
+    OllamaConfig, SERVICE_CONFIG_TYPES, SUPPORTED_SERVICES,
 )
 
 
@@ -81,11 +81,13 @@ def diagnose_services(
         keycloak = loaded_configs.get('keycloak')
         minio = loaded_configs.get('minio')
         milvus = loaded_configs.get('milvus')
+        ollama = loaded_configs.get('ollama')
         issues.extend(runtime_security_issues(
             common,
             keycloak=keycloak if isinstance(keycloak, KeycloakConfig) else None,
             minio=minio if isinstance(minio, MinioConfig) else None,
             milvus=milvus if isinstance(milvus, MilvusConfig) else None,
+            ollama=ollama if isinstance(ollama, OllamaConfig) else None,
         ))
 
     return EnvironmentDiagnosis(

@@ -90,15 +90,11 @@ def test_service_bundle_and_assembly_are_public_package_exports():
 
 
 def test_service_assembly_public_signatures_exclude_test_only_hooks():
-    assert tuple(inspect.signature(runtime_assemble_service_runtime).parameters) == (
-        "plan",
-        "engine_options",
-    )
+    assert tuple(inspect.signature(runtime_assemble_service_runtime).parameters) == ("plan",)
     assert tuple(inspect.signature(runtime_assemble_services).parameters) == (
         "services",
         "required",
         "one_of",
-        "engine_options",
         "check_on_startup",
         "parallel_healthchecks",
     )

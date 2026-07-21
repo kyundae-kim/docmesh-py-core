@@ -149,6 +149,10 @@ class PostgresConfig(DocmeshBaseSettings):
     connect_timeout_seconds: int = Field(default=10, ge=1)
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
+    pool_pre_ping: bool = False
+    pool_recycle_seconds: int = Field(default=-1, ge=-1)
+    echo: bool = False
+    application_name: str | None = None
 
 class SqliteConfig(DocmeshBaseSettings):
     """SQLite path, locking, readonly, and WAL configuration."""
@@ -158,6 +162,8 @@ class SqliteConfig(DocmeshBaseSettings):
     readonly: bool = False
     enable_wal: bool = False
     busy_timeout_ms: int = Field(default=5000, ge=0)
+    check_same_thread: bool = False
+    echo: bool = False
 
 class MinioConfig(DocmeshBaseSettings):
     """MinIO connection credentials and runtime defaults."""
@@ -167,6 +173,7 @@ class MinioConfig(DocmeshBaseSettings):
     access_key: str
     secret_key: str
     secure: bool = True
+    cert_check: bool = True
     region: str | None = None
     bucket: str | None = None
     request_timeout_seconds: int = Field(default=30, ge=1)
@@ -190,6 +197,8 @@ class OllamaConfig(DocmeshBaseSettings):
 
     model_config = SettingsConfigDict(extra='ignore', case_sensitive=False, env_prefix='OLLAMA_')
     host: str
+    verify_ssl: bool = True
+    follow_redirects: bool = True
     generation_model: str | None = None
     embedding_model: str | None = None
     request_timeout_seconds: int = Field(default=120, ge=1)
@@ -207,6 +216,11 @@ class LangfuseConfig(DocmeshBaseSettings):
     environment: str | None = None
     request_timeout_seconds: int = Field(default=10, ge=1)
     max_retries: int = Field(default=3, ge=0)
+    debug: bool = False
+    tracing_enabled: bool = True
+    flush_at: int | None = Field(default=None, ge=1)
+    flush_interval_seconds: float | None = Field(default=None, gt=0)
+    sample_rate: float | None = Field(default=None, ge=0, le=1)
 
     @model_validator(mode='after')
     def validate_required_when_enabled(self) -> 'LangfuseConfig':
@@ -232,6 +246,10 @@ class NatsConfig(DocmeshBaseSettings):
     name: str = 'docmesh-py-core'
     connect_timeout_seconds: int = Field(default=10, ge=1)
     max_reconnect_attempts: int = Field(default=10, ge=0)
+    reconnect_time_wait_seconds: float = Field(default=2.0, gt=0)
+    ping_interval_seconds: int = Field(default=120, ge=1)
+    max_outstanding_pings: int = Field(default=2, ge=1)
+    no_echo: bool = False
 
     @field_validator('servers', mode='before')
     @classmethod

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
 from typing import Any
 
 
@@ -17,41 +16,24 @@ from .service_containers import (
     ServiceBundle, ServiceCloseError, ServiceRuntime, async_close_service_clients,
     close_service_clients,
 )
-from .service_factories import create_postgres_client, create_sqlite_client
-
-
 def _create_service_client(
-    service: Service,
     descriptor: ServiceDescriptor[Any],
     config: Any,
-    *,
-    engine_options: Mapping[str, Mapping[str, Any]],
 ) -> Any:
     """Create one selected client through the shared assembly path."""
-    if service == Service.POSTGRES:
-        return create_postgres_client(
-            config,
-            engine_options=engine_options.get(Service.POSTGRES.value),
-        )
-    if service == Service.SQLITE:
-        return create_sqlite_client(
-            config,
-            engine_options=engine_options.get(Service.SQLITE.value),
-        )
     return descriptor.factory(config)
 
 
 def _populate_service_clients(
     configs: Any, selected_services: frozenset[Service],
-    engine_options: Mapping[str, Mapping[str, Any]], clients: dict[Any, Any],
+    clients: dict[Any, Any],
     *, names_as_keys: bool = False,
 ) -> None:
     """Create selected clients while preserving partial state for rollback."""
     for service, descriptor in SERVICE_CATALOG.items():
         if service in selected_services:
             client = _create_service_client(
-                service, descriptor, getattr(configs, service.value),
-                engine_options=engine_options,
+                descriptor, getattr(configs, service.value),
             )
             if client is not None:
                 clients[service.value if names_as_keys else service] = client
@@ -61,7 +43,6 @@ def _populate_service_clients(
 async def assemble_service_runtime(
     *,
     plan: RuntimePlan,
-    engine_options: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> ServiceRuntime:
     """Assemble selected clients according to a typed runtime plan."""
     service_names = {service.value for service in plan.selected_services}
@@ -77,10 +58,9 @@ async def assemble_service_runtime(
         one_of=alternative_names,
     )
     selected_services = frozenset(Service.parse(service) for service in selected_names)
-    options = engine_options or {}
     clients: dict[Service, Any] = {}
     try:
-        _populate_service_clients(configs, selected_services, options, clients)
+        _populate_service_clients(configs, selected_services, clients)
     except Exception as exc:
         try:
             await async_close_service_clients(clients.values())
@@ -132,7 +112,6 @@ def assemble_services(
     services: set[str] | None = None,
     required: set[str] | None = None,
     one_of: tuple[set[str], ...] = (),
-    engine_options: Mapping[str, Mapping[str, Any]] | None = None,
     check_on_startup: bool = False,
     parallel_healthchecks: bool = False,
 ) -> ServiceBundle:
@@ -154,11 +133,10 @@ def assemble_services(
             remediation='Use assemble_service_runtime() for async lifecycle services',
         )
         raise ConfigError(issue.reason, issues=(issue,))
-    options = engine_options or {}
     clients: dict[str, ServiceClientWrapper[Any]] = {}
     try:
         _populate_service_clients(
-            configs, selected_services, options, clients, names_as_keys=True,
+            configs, selected_services, clients, names_as_keys=True,
         )
     except Exception as exc:
         try:
