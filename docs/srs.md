@@ -2,7 +2,7 @@
 
 ## 1. 문서 목적과 적용 범위
 
-이 문서는 docmesh-py-core v0.4.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
+이 문서는 docmesh-py-core v0.5.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
 
 본 SRS의 대상은 Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS 연결을 위한 설정, client 생성, lifecycle, 상태 확인, 인증, 보안, 관측성 기능이다.
 
@@ -172,7 +172,7 @@
 | --- | --- |
 | SR-1 | 민감정보는 환경변수 또는 Secret 관리 기능을 통해 주입해야 한다. |
 | SR-2 | production으로 판정되는 환경에서는 TLS 검증을 기본 활성화해야 한다. |
-| SR-3 | production 환경에서는 `KEYCLOAK_VERIFY_SSL=false`, `MINIO_SECURE=false`, `MILVUS_SECURE=false`를 허용하면 안 된다. |
+| SR-3 | production 환경에서는 `KEYCLOAK_VERIFY_SSL=false`, `MINIO_SECURE=false`, `MINIO_CERT_CHECK=false`, `MILVUS_SECURE=false`, `OLLAMA_VERIFY_SSL=false`를 허용하면 안 된다. |
 | SR-4 | DSN/URI를 출력할 때 사용자명, 비밀번호, 토큰 및 민감 query parameter를 마스킹해야 한다. |
 | SR-5 | 환경변수 원문, Access Token, Refresh Token 원문을 로그·관측성 이벤트에 기록하면 안 된다. |
 | SR-6 | 서비스 이벤트의 호스트 정보와 함수 경계 logging이 기록하는 예외 메시지는 자동 정제 대상이 아니므로, 호출자 경계에서 secret을 제거해야 한다. |
