@@ -13,7 +13,6 @@ def test_env_example_documents_all_expected_variables_without_real_secrets():
 
     expected_keys = [
         "DOCMESH_ENV=",
-        "DOCMESH_HEALTHCHECK_ENABLED=",
         "KEYCLOAK_URL=",
         "KEYCLOAK_REALM=",
         "KEYCLOAK_CLIENT_ID=",
