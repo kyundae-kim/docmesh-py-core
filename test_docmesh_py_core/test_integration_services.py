@@ -16,6 +16,7 @@ from docmesh_py_core.factories import (
     create_ollama_client,
     create_postgres_client,
     create_sqlite_client,
+    create_keycloak_client,
 )
 from docmesh_py_core.keycloak import KeycloakAuthService
 from test_docmesh_py_core.conftest import (
@@ -123,6 +124,7 @@ def test_sqlite_wrapper_check_with_local_memory_database():
 @pytest.mark.parametrize(
     ("service_name", "config_type", "client_factory"),
     [
+        pytest.param("keycloak", KeycloakConfig, create_keycloak_client, id="keycloak"),
         pytest.param("postgres", PostgresConfig, create_postgres_client, id="postgres"),
         pytest.param("sqlite", SqliteConfig, create_sqlite_client, id="sqlite"),
         pytest.param("minio", MinioConfig, create_minio_client, id="minio"),

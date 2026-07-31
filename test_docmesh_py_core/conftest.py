@@ -49,6 +49,7 @@ DOCMESH_ENV_PREFIXES = (
     "NATS_",
 )
 REQUIRED_SERVICE_ENV_KEYS = {
+    "keycloak": (("KEYCLOAK_URL", "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID"),),
     "postgres": (("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"),),
     "sqlite": (("SQLITE_PATH",),),
     "minio": (("MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"),),
@@ -129,11 +130,11 @@ def base_integration_env() -> dict[str, str]:
     return {
         "DOCMESH_ENV": INTEGRATION_ENV_NAME,
         "DOCMESH_HEALTHCHECK_ENABLED": "true",
-        "KEYCLOAK_URL": "https://kc.invalid",
-        "KEYCLOAK_REALM": "docmesh",
-        "KEYCLOAK_CLIENT_ID": "docmesh-client",
-        "KEYCLOAK_CLIENT_SECRET": "placeholder-secret",
-        "KEYCLOAK_VERIFY_SSL": "true",
+        # "KEYCLOAK_URL": "https://kc.invalid",
+        # "KEYCLOAK_REALM": "docmesh",
+        # "KEYCLOAK_CLIENT_ID": "docmesh-client",
+        # "KEYCLOAK_CLIENT_SECRET": "placeholder-secret",
+        # "KEYCLOAK_VERIFY_SSL": "true",
         # "POSTGRES_HOST": "localhost",
         # "POSTGRES_PORT": "5432",
         # "POSTGRES_DB": "docmesh",
