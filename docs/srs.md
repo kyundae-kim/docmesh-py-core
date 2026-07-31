@@ -2,7 +2,7 @@
 
 ## 1. 문서 목적과 적용 범위
 
-이 문서는 docmesh-py-core v0.5.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
+이 문서는 docmesh-py-core v0.6.0의 **검증 가능한 소프트웨어 요구사항**을 정의한다. 제품의 목적·목표·비목표와 사용자 가치는 [PRD](./prd.md)를 따른다.
 
 본 SRS의 대상은 Keycloak, PostgreSQL, SQLite, MinIO, Milvus, Ollama, Langfuse, NATS 연결을 위한 설정, client 생성, lifecycle, 상태 확인, 인증, 보안, 관측성 기능이다.
 
@@ -207,8 +207,9 @@
 | NFR-4 | PostgreSQL 연결 pool, NATS 재연결 정책 및 각 서비스의 문서화된 SDK 확장 옵션은 환경변수 기반의 typed 서비스 설정으로 조정 가능해야 한다. |
 | NFR-5 | 라이브러리는 소비 애플리케이션의 이벤트 루프를 임의로 생성하거나 종료하면 안 된다. |
 | NFR-6 | 외부 서비스 없이 환경변수 validation, 진단, 마스킹, logging, runtime plan 및 empty runtime을 단위 테스트할 수 있어야 한다. Empty runtime 단위 테스트에서는 설정 loader, client factory 및 네트워크 경계를 mock으로 감시하여 호출되지 않음을 검증할 수 있어야 한다. |
-| NFR-7 | 실제 외부 서비스 연동 검증은 pytest `integration` marker로 단위 테스트와 분리해야 한다. |
+| NFR-7 | 실제 외부 서비스 연동 검증은 pytest `integration` marker로 단위 테스트와 분리해야 한다. 공통 실서비스 gate가 적용되는 검증은 `DOCMESH_ENV=integration`으로 실행 환경을 식별하고, marker 선택·실행 환경 식별·서비스별 설정 완전성을 서로 다른 조건으로 처리해야 한다. 서비스 설정이 불완전하면 해당 서비스 검증만 건너뛰며, 외부 서비스가 필요 없는 SQLite `:memory:` 검증과 Keycloak discovery·token처럼 서비스 설정 완전성으로 실행 대상을 판별하는 검증은 공통 환경 gate 없이 실행할 수 있어야 한다. |
 | NFR-8 | 환경변수 template과 설정 reference를 생성하는 tooling은 `SERVICE_CATALOG`의 환경변수 key, required 조건, non-secret 기본값 및 production 제약을 canonical source로 사용해야 한다. 생성 결과는 deterministic하고 secret 원문을 포함하지 않아야 하며, 별도의 수동 metadata 복제를 요구하면 안 된다. |
+| NFR-9 | 통합 테스트는 운영 코드와 동일한 서비스 설정 class를 현재 프로세스 환경변수에서 직접 생성해야 한다. 서비스별 `IntegrationConfig` subclass, test 전용 `env_file`, 기본 통합 환경 mapping 또는 호출자 제공 설정값으로 production 설정 로딩 계약을 우회하면 안 된다. |
 
 ## 6. 인수 기준과 추적성
 
@@ -236,7 +237,7 @@
 | Keycloak token 획득의 성공·인증 실패·일시 오류 처리 | FR-6, FR-8 |
 | JWT 사용자 정보, algorithm/claim 오류, JWKS TTL·rotation | FR-9 |
 | logging 설정, 재시도, 구조화 서비스 이벤트 생성 | FR-6 |
-| pytest `integration` marker 선택 계약 | NFR-6, NFR-7 |
+| pytest `integration` marker, `DOCMESH_ENV=integration` 실행 환경 식별, 서비스별 설정 완전성에 따른 선택적 skip 및 운영 코드와 동일한 설정 class의 직접 환경변수 로딩 계약 | NFR-6, NFR-7, NFR-9 |
 
 ### 6.1 신규 피드백 우선순위와 추적성
 
