@@ -21,14 +21,14 @@ from docmesh_py_core.keycloak import KeycloakAuthService
 from test_docmesh_py_core.conftest import (
     docmesh_env_context,
     integration_service_is_configured,
-    KeycloakIntegrationConfig,
-    KeycloakIntegrationDiscoveryConfig,
     NatsIntegrationConfig,
     keycloak_integration_discovery_is_configured,
     keycloak_integration_token_is_configured,
     require_integration_environment,
 )
 from docmesh_py_core.config import (
+    KeycloakDiscoveryConfig,
+    KeycloakConfig,
     LangfuseConfig,
     MilvusConfig,
     MinioConfig,
@@ -42,7 +42,7 @@ pytestmark = [pytest.mark.integration]
 
 
 def _fetch_real_access_token(
-    keycloak: KeycloakIntegrationConfig,
+    keycloak: KeycloakConfig,
     *,
     allowed_algorithms: list[str] | None = None,
 ):
@@ -61,7 +61,7 @@ def test_keycloak_oidc_discovery_endpoint_is_reachable():
     if not keycloak_integration_discovery_is_configured():
         pytest.skip("KEYCLOAK_URL/KEYCLOAK_REALM not configured for integration testing")
 
-    settings = KeycloakIntegrationDiscoveryConfig()
+    settings = KeycloakDiscoveryConfig()
 
     issuer = f"{settings.url.rstrip('/')}/realms/{settings.realm}"
     discovery_url = f"{issuer}/.well-known/openid-configuration"
@@ -79,7 +79,7 @@ def test_keycloak_fetch_access_token_against_real_service():
     if not keycloak_integration_token_is_configured():
         pytest.skip("Keycloak token grant settings are incomplete for integration testing")
 
-    keycloak = KeycloakIntegrationConfig()
+    keycloak = KeycloakConfig()
     _, token = _fetch_real_access_token(keycloak)
 
     assert token.access_token
@@ -92,7 +92,7 @@ def test_keycloak_extract_user_info_from_real_access_token():
     if not keycloak_integration_token_is_configured():
         pytest.skip("Keycloak token grant settings are incomplete for integration testing")
 
-    keycloak = KeycloakIntegrationConfig()
+    keycloak = KeycloakConfig()
     auth, token = _fetch_real_access_token(keycloak, allowed_algorithms=["RS256"])
     user = auth.extract_user_info(token.access_token)
 

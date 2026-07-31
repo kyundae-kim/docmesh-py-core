@@ -102,8 +102,8 @@ def _integration_config(name: str, settings_cls: type):
 
 
 CommonIntegrationConfig = _integration_config("CommonIntegrationConfig", CommonConfig)
-KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDiscoveryConfig", KeycloakDiscoveryConfig)
-KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
+# KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDiscoveryConfig", KeycloakDiscoveryConfig)
+# KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
 # PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
 # SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
 # MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
@@ -114,7 +114,7 @@ NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
 
 
 INTEGRATION_SERVICE_CONFIG_CLASSES = {
-    'keycloak': KeycloakIntegrationConfig,
+    'keycloak': KeycloakConfig,
     'postgres': PostgresConfig,
     'sqlite': SqliteConfig,
     'minio': MinioConfig,
@@ -300,7 +300,7 @@ def integration_service_is_configured(service_name: str) -> bool:
 
 def keycloak_integration_discovery_is_configured() -> bool:
     try:
-        keycloak = KeycloakIntegrationDiscoveryConfig()
+        keycloak = KeycloakDiscoveryConfig()
     except ValidationError:
         return False
     return bool(keycloak.url and keycloak.realm)
@@ -308,7 +308,7 @@ def keycloak_integration_discovery_is_configured() -> bool:
 
 def keycloak_integration_token_is_configured() -> bool:
     try:
-        keycloak = KeycloakIntegrationConfig()
+        keycloak = KeycloakConfig()
     except ValidationError:
         return False
     if not keycloak_integration_discovery_is_configured() or not keycloak.client_id:
