@@ -104,7 +104,7 @@ def _integration_config(name: str, settings_cls: type):
 CommonIntegrationConfig = _integration_config("CommonIntegrationConfig", CommonConfig)
 KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDiscoveryConfig", KeycloakDiscoveryConfig)
 KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
-PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
+# PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
 SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
 MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
 MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
@@ -115,7 +115,7 @@ NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
 
 INTEGRATION_SERVICE_CONFIG_CLASSES = {
     'keycloak': KeycloakIntegrationConfig,
-    'postgres': PostgresIntegrationConfig,
+    'postgres': PostgresConfig,
     'sqlite': SqliteIntegrationConfig,
     'minio': MinioIntegrationConfig,
     'milvus': MilvusIntegrationConfig,
@@ -134,12 +134,12 @@ def base_integration_env() -> dict[str, str]:
         "KEYCLOAK_CLIENT_ID": "docmesh-client",
         "KEYCLOAK_CLIENT_SECRET": "placeholder-secret",
         "KEYCLOAK_VERIFY_SSL": "true",
-        "POSTGRES_HOST": "localhost",
-        "POSTGRES_PORT": "5432",
-        "POSTGRES_DB": "docmesh",
-        "POSTGRES_USER": "docmesh",
-        "POSTGRES_PASSWORD": "placeholder-password",
-        "POSTGRES_SSLMODE": "prefer",
+        # "POSTGRES_HOST": "localhost",
+        # "POSTGRES_PORT": "5432",
+        # "POSTGRES_DB": "docmesh",
+        # "POSTGRES_USER": "docmesh",
+        # "POSTGRES_PASSWORD": "placeholder-password",
+        # "POSTGRES_SSLMODE": "prefer",
         "SQLITE_PATH": ":memory:",
         "MINIO_ENDPOINT": "localhost:9000",
         "MINIO_ACCESS_KEY": "placeholder-access-key",
