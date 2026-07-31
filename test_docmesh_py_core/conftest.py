@@ -106,7 +106,7 @@ KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDis
 KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
 # PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
 SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
-MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
+# MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
 MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
 OllamaIntegrationConfig = _integration_config("OllamaIntegrationConfig", OllamaConfig)
 LangfuseIntegrationConfig = _integration_config("LangfuseIntegrationConfig", LangfuseConfig)
@@ -117,7 +117,7 @@ INTEGRATION_SERVICE_CONFIG_CLASSES = {
     'keycloak': KeycloakIntegrationConfig,
     'postgres': PostgresConfig,
     'sqlite': SqliteIntegrationConfig,
-    'minio': MinioIntegrationConfig,
+    'minio': MinioConfig,
     'milvus': MilvusIntegrationConfig,
     'ollama': OllamaIntegrationConfig,
     'langfuse': LangfuseIntegrationConfig,
@@ -141,10 +141,10 @@ def base_integration_env() -> dict[str, str]:
         # "POSTGRES_PASSWORD": "placeholder-password",
         # "POSTGRES_SSLMODE": "prefer",
         "SQLITE_PATH": ":memory:",
-        "MINIO_ENDPOINT": "localhost:9000",
-        "MINIO_ACCESS_KEY": "placeholder-access-key",
-        "MINIO_SECRET_KEY": "placeholder-secret-key",
-        "MINIO_SECURE": "false",
+        # "MINIO_ENDPOINT": "localhost:9000",
+        # "MINIO_ACCESS_KEY": "placeholder-access-key",
+        # "MINIO_SECRET_KEY": "placeholder-secret-key",
+        # "MINIO_SECURE": "false",
         "MILVUS_ENDPOINT": "http://localhost:19530",
         "OLLAMA_HOST": "http://localhost:11434",
         "LANGFUSE_ENABLED": "false",
