@@ -210,6 +210,7 @@
 | NFR-7 | 실제 외부 서비스 연동 검증은 pytest `integration` marker로 단위 테스트와 분리해야 한다. 공통 실서비스 gate가 적용되는 검증은 `DOCMESH_ENV=integration`으로 실행 환경을 식별하고, marker 선택·실행 환경 식별·서비스별 설정 완전성을 서로 다른 조건으로 처리해야 한다. 서비스 설정이 불완전하면 해당 서비스 검증만 건너뛰며, 외부 서비스가 필요 없는 SQLite `:memory:` 검증과 Keycloak discovery·token처럼 서비스 설정 완전성으로 실행 대상을 판별하는 검증은 공통 환경 gate 없이 실행할 수 있어야 한다. |
 | NFR-8 | 환경변수 template과 설정 reference를 생성하는 tooling은 `SERVICE_CATALOG`의 환경변수 key, required 조건, non-secret 기본값 및 production 제약을 canonical source로 사용해야 한다. 생성 결과는 deterministic하고 secret 원문을 포함하지 않아야 하며, 별도의 수동 metadata 복제를 요구하면 안 된다. |
 | NFR-9 | 통합 테스트는 운영 코드와 동일한 서비스 설정 class를 현재 프로세스 환경변수에서 직접 생성해야 한다. 서비스별 `IntegrationConfig` subclass, test 전용 `env_file`, 기본 통합 환경 mapping 또는 호출자 제공 설정값으로 production 설정 로딩 계약을 우회하면 안 된다. |
+| NFR-10 | 소비자 문서는 `docmesh_py_core.__all__`의 모든 package-root 공개 심볼과 호환 facade의 `__all__`을 API inventory로 추적해야 한다. 각 공개 API family는 최소 하나의 사용 예와 관련 typed config·환경변수 또는 설정 비적용 사유로 연결해야 하며, 설정 모델이 인식하는 모든 환경변수 key와 별도 logging helper key는 설정 가이드와 `.env.example`에 누락 없이 기록해야 한다. Python 예제는 문법적으로 유효하고 문서의 상대 링크와 anchor가 해석 가능해야 한다. |
 
 ## 6. 인수 기준과 추적성
 
@@ -238,6 +239,7 @@
 | JWT 사용자 정보, algorithm/claim 오류, JWKS TTL·rotation | FR-9 |
 | logging 설정, 재시도, 구조화 서비스 이벤트 생성 | FR-6 |
 | pytest `integration` marker, `DOCMESH_ENV=integration` 실행 환경 식별, 서비스별 설정 완전성에 따른 선택적 skip 및 운영 코드와 동일한 설정 class의 직접 환경변수 로딩 계약 | NFR-6, NFR-7, NFR-9 |
+| package root·호환 facade 공개 export inventory, API→example→config→`.env.example` 추적표, 전체 환경변수 key parity, Python 예제 문법 및 상대 링크 검증 | NFR-8, NFR-10 |
 
 ### 6.1 신규 피드백 우선순위와 추적성
 
@@ -259,3 +261,4 @@
 | CORE-LIFE-001 | P2 | FR-2.22, NFR-5 | framework-neutral lifespan adapter와 예제 |
 | CORE-OBS-001 | P2 | FR-6.9 | backend-neutral lifecycle observer |
 | CORE-DOC-001 | P2 | NFR-8 | catalog 기반 설정 문서 생성 |
+| CORE-DOC-002 | P2 | NFR-10 | 공개 API·예제·설정·환경변수 template의 소비자 추적성 |

@@ -12,7 +12,7 @@
 
 ## 지원 범위
 
-v0.5.0 기준 주요 기능:
+v0.6.0 기준 주요 기능:
 
 - 환경변수 기반 설정 로딩 및 검증
 - 네트워크 연결 전 설정 진단과 typed `RuntimePlan`
@@ -36,7 +36,7 @@ uv add git+https://github.com/kyundae-kim/docmesh-py-core.git
 
 ```bash
 uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@main
-uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.5.0
+uv add git+https://github.com/kyundae-kim/docmesh-py-core.git@v0.6.0
 ```
 
 ### 저장소를 직접 열어 작업할 때
@@ -48,6 +48,14 @@ uv sync
 요구사항:
 
 - Python 3.11+
+
+## 문서 탐색
+
+- [공개 API 레퍼런스](docs/api.md): `docmesh_py_core.__all__` 전체 inventory, signature, 반환·오류·소유권 계약
+- [소비자 예제](docs/examples.md): async runtime, FastAPI, CLI, NATS, Keycloak, 관측성 예제
+- [설정 가이드](docs/config.md): 공통 및 8개 서비스 환경변수, 조건·기본값·runtime wiring
+- [`.env.example`](.env.example): 모든 설정 key를 포함한 주석형 시작 template
+- [PRD](docs/prd.md) / [SRS](docs/srs.md): 제품 목표와 추적 가능한 요구사항
 
 ## 빠른 시작
 
@@ -67,29 +75,38 @@ uv sync
 4. `async with` 종료 시 생성된 client를 정리합니다.
 
 ```python
+import asyncio
+
 from docmesh_config import (
     HealthcheckPolicy,
     RuntimePlan,
     Service,
     diagnose_services,
 )
-from docmesh_py_core import (
-    service_lifespan,
-)
+from docmesh_py_core import service_lifespan
 
-plan = RuntimePlan(
-    services=(Service.SQLITE.required(), Service.NATS.required()),
-    healthcheck=HealthcheckPolicy(on_startup=True, timeout_seconds=5),
-)
-diagnosis = diagnose_services(plan=plan)
-if not diagnosis.ok:
-    raise RuntimeError(diagnosis.to_dict())
 
-async with service_lifespan(plan=plan) as runtime:
-    nats = runtime.require(Service.NATS)
+async def main() -> None:
+    plan = RuntimePlan(
+        services=(Service.SQLITE.required(), Service.NATS.required()),
+        healthcheck=HealthcheckPolicy(on_startup=True, timeout_seconds=5),
+    )
+    diagnosis = diagnose_services(plan=plan)
+    if not diagnosis.ok:
+        raise RuntimeError(diagnosis.to_dict())
+
+    async with service_lifespan(plan=plan) as runtime:
+        nats = runtime.require(Service.NATS)
+        assert nats.service_name == "nats"
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
 
 `service_lifespan()`은 특정 웹 framework에 의존하지 않으며 현재 event loop 안에서만 동작합니다. 직접 event loop를 생성하거나 종료하지 않고, 정상 종료와 body 예외 모두에서 runtime을 정리합니다. FastAPI에서는 같은 adapter를 얇게 연결할 수 있습니다.
+
+FastAPI는 `docmesh-py-core`의 dependency가 아니므로 아래 adapter를 사용하는 소비 애플리케이션에서 별도로 설치해야 합니다.
 
 ```python
 from contextlib import asynccontextmanager
@@ -145,17 +162,19 @@ startup healthcheck는 `RuntimePlan.healthcheck`만 제어합니다. `DOCMESH_HE
 #### 예시: Keycloak 토큰 획득
 
 ```python
-from docmesh_config import CommonConfig, KeycloakConfig
+from docmesh_config import KeycloakConfig
 from docmesh_py_core import KeycloakAuthService
 
-common = CommonConfig()
-keycloak = KeycloakConfig()
-auth = KeycloakAuthService(keycloak)
 
-token = auth.fetch_access_token(username="alice", password="wonderland")
-
-print(common.env)
-print(token.token_type, token.expires_in)
+def authenticate(username: str, password: str) -> dict[str, object]:
+    auth = KeycloakAuthService(KeycloakConfig())
+    token = auth.fetch_access_token(username=username, password=password)
+    # access_token/refresh_token 원문과 token 객체 전체는 출력하지 않습니다.
+    return {
+        "token_type": token.token_type,
+        "expires_in": token.expires_in,
+        "scope": token.scope,
+    }
 ```
 
 포인트:
@@ -168,7 +187,7 @@ print(token.token_type, token.expires_in)
 적합한 상황:
 
 - PostgreSQL 한 서비스만 직접 구성함
-- SQLAlchemy `engine_options`를 직접 제어함
+- 환경변수 기반 typed pool·연결 옵션을 적용함
 - CLI·배치·단위 테스트에서 aggregate lifecycle이 필요하지 않음
 
 기본 순서:
@@ -232,20 +251,31 @@ sqlite.close()
 #### 예시: SQLite + NATS만 사용
 
 ```python
+import asyncio
+
 from docmesh_config import load_service_configs
 from docmesh_py_core import create_nats_client, create_sqlite_client
 
-settings = load_service_configs(
-    services={"sqlite", "nats"},
-)
 
-sqlite = create_sqlite_client(settings.require_sqlite())
-sqlite.check()
+async def main() -> None:
+    settings = load_service_configs(services={"sqlite", "nats"})
+    sqlite = create_sqlite_client(settings.require_sqlite())
+    try:
+        sqlite.check()
+        builder = create_nats_client(settings.require_nats())
+        await builder.check()  # 임시 연결은 내부에서 종료됩니다.
 
-builder = create_nats_client(settings.require_nats())
+        connection = await builder.connect()
+        try:
+            await connection.flush()
+        finally:
+            await connection.drain()  # persistent 연결은 호출자가 소유합니다.
+    finally:
+        sqlite.close()
 
-assert settings.keycloak is None
-assert settings.minio is None
+
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
 
 포인트:
@@ -260,14 +290,17 @@ assert settings.minio is None
 from docmesh_config import KeycloakConfig
 from docmesh_py_core import KeycloakAuthService
 
-keycloak = KeycloakConfig()
-auth = KeycloakAuthService(keycloak)
 
-token = auth.fetch_access_token(username="alice", password="wonderland")
-user = auth.extract_user_info("Bearer <jwt>")
-
-print(token.token_type, token.expires_in)
-print(user.sub, user.preferred_username)
+def authenticate(username: str, password: str, authorization: str) -> dict[str, object]:
+    auth = KeycloakAuthService(KeycloakConfig())
+    token = auth.fetch_access_token(username=username, password=password)
+    user = auth.extract_user_info(authorization)
+    return {
+        "token_type": token.token_type,
+        "expires_in": token.expires_in,
+        "sub": user.sub,
+        "preferred_username": user.preferred_username,
+    }
 ```
 
 ## 관측성 정책

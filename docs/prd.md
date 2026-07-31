@@ -127,6 +127,7 @@ Keycloak 기반 인증 흐름과 라이브러리가 제어하는 진단·로그 
 - 외부 서비스 의존성이 없는 canonical empty runtime
 - 구조화된 오류의 공통 JSON-safe 직렬화, 재시도, 함수 경계 로깅, 민감정보 마스킹
 - `SERVICE_CATALOG` 기반 환경변수 template·설정 reference 생성
+- package-root 공개 API와 호환 facade를 API 레퍼런스에서 전수 관리하고, 각 API family를 실행 예제·설정 규칙·`.env.example` key로 연결하는 소비자 추적성
 - 안전한 기본 검증 정책이 적용된 Keycloak client, 토큰 획득, JWT 검증·사용자 정보 추출 및 프로비저닝 orchestration
 
 ## 7. 제품 원칙
@@ -139,6 +140,7 @@ Keycloak 기반 인증 흐름과 라이브러리가 제어하는 진단·로그 
 6. **진단 가능성**: 오류는 원인뿐 아니라 복구 방향을 제시하며 secret을 포함하지 않는다.
 7. **비파괴적 운영**: 프로비저닝은 선언에서 제거된 원격 리소스를 자동 삭제하지 않는다.
 8. **계획 우선, 직접 API 보조**: 일반 애플리케이션 lifecycle은 typed runtime plan으로 선언하고, direct API는 필요한 SDK 세부 제어에 한정한다.
+9. **소비자 문서 추적성**: 공개 API, 실행 예제, typed config와 환경변수 template 사이의 연결을 명시하고 package export 또는 설정 field가 추가될 때 누락을 식별할 수 있어야 한다.
 
 ## 8. 비목표
 
@@ -166,6 +168,7 @@ Keycloak 기반 인증 흐름과 라이브러리가 제어하는 진단·로그 
 | 보안 기본값 | 민감정보 비노출, production TLS 제약 및 factory가 적용하는 JWT 알고리즘·검증 불변조건을 테스트로 검증한다. |
 | 인증 재사용 | Keycloak token, JWT, provisioning의 성공·실패·멱등성 흐름을 테스트로 검증한다. |
 | 소비자 경계 단순화 | 모든 공개 오류가 공통 JSON-safe 직렬화 경로를 사용하고 lifecycle observer와 catalog 기반 설정 문서 생성 경로가 제공된다. |
+| 소비자 문서 완전성 | package root 및 호환 facade의 공개 export가 API 레퍼런스에 전수 기록되고, 공개 API family가 예제·설정 가이드·`.env.example`로 추적되며 모든 인식 환경변수 key가 설정 가이드와 template에 한 번 이상 나타난다. |
 | 실제 연결 신뢰성 | 실제 외부 서비스 연동은 pytest `integration` marker로 분리하고, 공통 실서비스 gate는 `DOCMESH_ENV=integration`으로 실행 환경을 식별하며, 운영 코드와 동일한 서비스 설정 class가 현재 프로세스 환경변수를 직접 읽도록 검증한다. 서비스별 설정이 불완전하면 해당 검증만 건너뛴다. |
 
 ## 10. 주요 위험과 제품 대응
@@ -183,6 +186,7 @@ Keycloak 기반 인증 흐름과 라이브러리가 제어하는 진단·로그 
 | 토큰 header에 따른 검증 정책 완화 | factory가 고정된 알고리즘 허용 목록과 필수 검증 불변조건을 완성한 client를 생성한다. |
 | 토큰 클레임 해석 불일치 | 표준 사용자 정보 스키마와 회귀 테스트로 일관성을 유지한다. |
 | test 전용 설정과 운영 설정의 동작 불일치 | 통합 테스트에서 별도 `IntegrationConfig`, test 전용 env file 또는 기본 환경 mapping을 만들지 않고 운영 코드와 같은 설정 class와 프로세스 환경변수를 사용한다. |
+| 공개 API·설정과 소비자 문서의 drift | package `__all__`, 호환 facade `__all__`, 설정 모델의 환경변수 key를 각각 API inventory와 설정 가이드·`.env.example`의 기준 목록과 대조한다. |
 
 ## 11. SRS와의 관계
 
