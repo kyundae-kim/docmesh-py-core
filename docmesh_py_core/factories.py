@@ -1,10 +1,17 @@
 """Compatibility facade for service clients, factories, catalog, and assembly."""
 
-from .service_assembly import assemble_service_runtime, assemble_services
+from .service_assembly import (
+    assemble_service_runtime,
+    assemble_services,
+    create_empty_service_runtime,
+    service_lifespan,
+)
 from .service_catalog import (
     SERVICE_CATALOG,
     EnvironmentRequirement,
     ServiceDescriptor,
+    generate_configuration_reference,
+    generate_environment_template,
 )
 from .service_clients import (
     MilvusRuntimeDefaults,
@@ -19,6 +26,7 @@ from .service_clients import (
     ServiceHandle,
 )
 from .service_containers import (
+    RuntimeHealthDescriptor,
     ServiceBundle,
     ServiceCloseError,
     ServiceCloseFailure,

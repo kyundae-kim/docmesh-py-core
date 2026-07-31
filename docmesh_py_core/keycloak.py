@@ -4,6 +4,7 @@ import logging
 import ssl
 import time
 from dataclasses import dataclass, field
+from collections.abc import Sequence
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -143,11 +144,20 @@ class KeycloakProvisioner:
 
 class KeycloakAuthService:
 
-    def __init__(self, config: KeycloakConfig, *, http_client: KeycloakHttpClient | None=None, verification_key: str | None=None, allowed_algorithms: list[str] | None=None, logger: logging.Logger | None=None, event_logger: callable | None=None, timer: callable=time.perf_counter, sleep: callable=time.sleep, current_time: callable=time.time) -> None:
+    def __init__(self, config: KeycloakConfig, *, http_client: KeycloakHttpClient | None=None, verification_key: str | None=None, allowed_algorithms: Sequence[str] | None=None, logger: logging.Logger | None=None, event_logger: callable | None=None, timer: callable=time.perf_counter, sleep: callable=time.sleep, current_time: callable=time.time) -> None:
         self.config = config
         self.http_client = http_client or _UrllibKeycloakHttpClient()
         self.verification_key = verification_key
-        self.allowed_algorithms = allowed_algorithms or ['HS256']
+        self.allowed_algorithms = tuple(allowed_algorithms or ("RS256",))
+        unsupported = set(self.allowed_algorithms).difference({"RS256", "HS256"})
+        if unsupported:
+            raise KeycloakTokenConfigurationError(
+                f"Unsupported JWT algorithms: {', '.join(sorted(unsupported))}"
+            )
+        if "HS256" in self.allowed_algorithms and not verification_key:
+            raise KeycloakTokenConfigurationError(
+                "HS256 requires an explicit verification key"
+            )
         self.logger = logger or logging.getLogger(__name__)
         self.event_logger = event_logger or self._default_event_logger
         self.timer = timer
@@ -380,7 +390,10 @@ class KeycloakAuthService:
 
     def _emit_token_event(self, *, outcome: str, retry_count: int, latency_ms: int, error: str | None=None) -> None:
         event = build_service_log_event(service='keycloak', operation='fetch_access_token', outcome=outcome, host=self.config.url, latency_ms=latency_ms, retry_count=retry_count, error=error)
-        self.event_logger(event)
+        try:
+            self.event_logger(event)
+        except Exception:
+            return
 
     def _default_event_logger(self, event: dict[str, Any]) -> None:
         self.logger.info('service_event', extra={'service_event': event})

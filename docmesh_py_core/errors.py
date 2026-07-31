@@ -22,6 +22,22 @@ class ServiceNotInitializedError(ServiceLookupError):
     """Raised when a selected service did not produce a runtime client."""
 
 
+class ServiceClientTypeError(ServiceLookupError, TypeError):
+    """Raised when a runtime client does not match the requested concrete type."""
+
+
+class RuntimeHealthDescriptorError(ConfigurationError):
+    """Raised when runtime health metadata is inconsistent with owned clients."""
+
+
+class ServiceAssemblyError(DocMeshError, RuntimeError):
+    """Base error for failures while assembling an owned service container."""
+
+
+class ServiceClientCreationError(ServiceAssemblyError):
+    """Raised when a selected service factory cannot create its client."""
+
+
 class ServiceUnavailableError(DocMeshError):
     """Raised when an initialized service cannot perform an operation."""
 

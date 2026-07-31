@@ -55,7 +55,7 @@ uv sync
 
 `assemble_service_runtime()`을 일반 애플리케이션의 표준 bootstrap 진입점으로 사용합니다. 서비스 선택, 필수 준비 상태, 대안 서비스와 startup healthcheck 정책은 모두 typed `RuntimePlan`에 선언합니다. 설정과 client는 core가 프로세스 환경변수에서 로드하고 조립합니다.
 
-`assemble_services()`는 동기 전용 direct API이며, CLI·배치처럼 이벤트 루프가 없고 NATS를 사용하지 않는 제한된 통합에만 사용합니다. 서비스별 `*Config`와 `create_*_client()`는 특정 SDK 옵션이나 domain API를 직접 제어해야 할 때 유지되는 저수준 API입니다.
+`assemble_services()`는 동기 전용 direct API이며, `plan=...`으로 정책을 전달합니다. CLI·배치처럼 이벤트 루프가 없고 NATS를 사용하지 않는 제한된 통합에만 사용합니다. 동기·비동기 조립 모두 같은 `RuntimePlan`을 정책 입력으로 사용합니다. 서비스별 `*Config`와 `create_*_client()`는 특정 SDK 옵션이나 domain API를 직접 제어해야 할 때 유지되는 저수준 API입니다.
 
 기존 `docmesh_py_core.config`와 `docmesh_py_core.factories` 모듈은 import 호환성을 위한 facade입니다. 신규 코드는 package root에서 공개 API를 import하세요.
 
@@ -71,8 +71,8 @@ from docmesh_py_core import (
     HealthcheckPolicy,
     RuntimePlan,
     Service,
-    assemble_service_runtime,
     diagnose_services,
+    service_lifespan,
 )
 
 plan = RuntimePlan(
@@ -83,10 +83,24 @@ diagnosis = diagnose_services(plan=plan)
 if not diagnosis.ok:
     raise RuntimeError(diagnosis.to_dict())
 
-runtime = await assemble_service_runtime(plan=plan)
-
-async with runtime:
+async with service_lifespan(plan=plan) as runtime:
     nats = runtime.require(Service.NATS)
+```
+
+`service_lifespan()`은 특정 웹 framework에 의존하지 않으며 현재 event loop 안에서만 동작합니다. 직접 event loop를 생성하거나 종료하지 않고, 정상 종료와 body 예외 모두에서 runtime을 정리합니다. FastAPI에서는 같은 adapter를 얇게 연결할 수 있습니다.
+
+```python
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from docmesh_py_core import service_lifespan
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with service_lifespan(plan=plan) as runtime:
+        app.state.services = runtime
+        yield
+
+app = FastAPI(lifespan=lifespan)
 ```
 
 #### Startup healthcheck 정책
@@ -103,12 +117,18 @@ startup healthcheck는 `RuntimePlan.healthcheck`만 제어합니다. `DOCMESH_HE
 
 기본값은 startup check를 실행하지 않는 것입니다. 실행할 때는 `StartupFailureMode.FAIL`이 필수 서비스 실패 후 시작을 중단하며, `StartupFailureMode.REPORT`는 실패 결과를 `runtime.startup_healthcheck_result`에 남기고 runtime을 반환합니다.
 
+동기 `assemble_services()`는 병렬 실행, 재시도, 재시도 간격과 실패 모드를 적용합니다. 서비스별 또는 전체 timeout이 필요한 startup check는 `assemble_service_runtime()`을 사용해야 하며, 동기 조립은 해당 timeout 정책을 client 생성 전에 구조화 오류로 거부합니다.
+
+조립 후 동일한 정책 의미로 명시적 상태 확인을 수행하려면 `await runtime.check_with_policy(policy)`를 사용합니다. 이 호출은 `policy.on_startup`과 관계없이 실행되며 runtime을 종료하지 않습니다.
+
 #### 대표 plan preset과 서비스 카탈로그
 
 - `production_runtime_plan(services)`: 선언한 서비스를 모두 필수로 두고 병렬 startup check, timeout, 3회 재시도를 적용하는 운영 구성
 - `authenticated_runtime_plan(services)`: Keycloak을 필수 서비스로 추가하고 나머지 선택의 required/optional 의미를 유지하는 인증 포함 구성
 
 `SERVICE_CATALOG`의 각 descriptor는 `environment_variables()`로 필수 여부, 조건부 필수 규칙, 기본값, secret 여부와 production 제약을 제공합니다. `required_environment()`는 그중 필수·조건부 필수 항목만 반환합니다. 카탈로그는 환경변수 값을 읽거나 secret 원문을 노출하지 않습니다.
+
+`generate_environment_template()`과 `generate_configuration_reference()`는 이 카탈로그만을 기준으로 deterministic하고 secret-safe한 환경변수 template과 Markdown reference를 생성합니다.
 
 `diagnose_services()`는 서비스별 상태와 문제 외에도 완전한 설정에 적용된 non-secret 기본값을 `applied_defaults`로 반환합니다. production transport 보안 위반도 client 조립 전에 같은 진단 결과에서 확인할 수 있습니다.
 

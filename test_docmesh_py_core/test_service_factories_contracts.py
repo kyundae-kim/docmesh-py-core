@@ -106,7 +106,10 @@ def test_create_keycloak_nats_and_langfuse_clients_use_service_specific_construc
     assert isinstance(langfuse_client, ServiceClientWrapper)
     assert keycloak_client.client is fake_keycloak_client
     assert langfuse_client.client is fake_langfuse_client
-    keycloak_ctor.assert_called_once_with(keycloak_config)
+    keycloak_ctor.assert_called_once_with(
+        keycloak_config,
+        allowed_algorithms=("RS256",),
+    )
     assert nats_client.servers == ["nats://n1:4222"]
     assert nats_client.name == "docmesh-py-core"
 

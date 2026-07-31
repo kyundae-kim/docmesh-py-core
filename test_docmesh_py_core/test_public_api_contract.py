@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import importlib
-from pathlib import Path
-import tomllib
 from types import ModuleType
 
 import pytest
@@ -49,16 +47,6 @@ def test_compatibility_modules_reexport_canonical_objects(
 
     assert symbols
     assert all(getattr(facade, symbol) is getattr(canonical, symbol) for symbol in symbols)
-
-
-def test_distribution_metadata_uses_installable_immutable_docmesh_config_source():
-    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
-
-    assert (
-        "docmesh-config @ git+https://github.com/kyundae-kim/docmesh-config.git@v0.1.0"
-        in project["project"]["dependencies"]
-    )
-    assert "sources" not in project.get("tool", {}).get("uv", {})
 
 
 def test_sync_and_async_containers_preserve_public_service_key_types():

@@ -123,3 +123,53 @@ SERVICE_CATALOG = MappingProxyType({
     )
     for order, (service, config_type) in enumerate(SERVICE_CONFIG_TYPES.items())
 })
+
+
+def generate_environment_template() -> str:
+    """Render a deterministic environment template from ``SERVICE_CATALOG``."""
+    lines: list[str] = []
+    for descriptor in SERVICE_CATALOG.values():
+        lines.append(f"# {descriptor.service.value}")
+        for requirement in descriptor.environment_variables():
+            lines.append(
+                f"{requirement.key}={_visible_environment_default(requirement)}"
+            )
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def generate_configuration_reference() -> str:
+    """Render deterministic, secret-safe configuration reference Markdown."""
+    lines = [
+        "| Service | Environment variable | Required | Secret | Default | Constraint |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for descriptor in SERVICE_CATALOG.values():
+        for requirement in descriptor.environment_variables():
+            required = (
+                requirement.required_when
+                if requirement.required_when is not None
+                else ("yes" if requirement.required else "no")
+            )
+            lines.append(
+                "| "
+                f"{descriptor.service.value} | `{requirement.key}` | {required} | "
+                f"secret: {'yes' if requirement.secret else 'no'} | "
+                f"{_visible_environment_default(requirement)} | "
+                f"{requirement.production_constraint or ''} |"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def _visible_environment_default(requirement: EnvironmentRequirement) -> str:
+    if requirement.secret or requirement.default is None:
+        return ""
+    return _format_environment_default(requirement.default)
+
+
+def _format_environment_default(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (list, tuple)):
+        return ",".join(str(item) for item in value)
+    return str(value)

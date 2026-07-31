@@ -29,7 +29,7 @@ _DEFAULT_NATS_CONNECTION_NAME = "docmesh-py-core"
 @log_function_boundary()
 def create_keycloak_client(config: KeycloakConfig) -> ServiceClientWrapper:
     """Create a wrapped Keycloak auth client without performing startup checks."""
-    client = KeycloakAuthService(config)
+    client = KeycloakAuthService(config, allowed_algorithms=("RS256",))
     return ServiceClientWrapper(client=client, service_name='keycloak', healthcheck=client.fetch_access_token)
 
 

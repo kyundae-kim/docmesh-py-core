@@ -30,6 +30,7 @@ from .factories import (
     MinioRuntimeDefaults,
     NatsConnectionBuilder,
     OllamaRuntimeDefaults,
+    RuntimeHealthDescriptor,
     ServiceBundle,
     ServiceCloseError,
     ServiceCloseFailure,
@@ -53,11 +54,19 @@ from .factories import (
     create_ollama_client,
     create_postgres_client,
     create_sqlite_client,
+    create_empty_service_runtime,
+    generate_configuration_reference,
+    generate_environment_template,
+    service_lifespan,
 )
 from .errors import (
     ConfigurationError,
     DocMeshError,
     InvalidRuntimePlanError,
+    RuntimeHealthDescriptorError,
+    ServiceAssemblyError,
+    ServiceClientCreationError,
+    ServiceClientTypeError,
     ServiceLookupError,
     ServiceNotInitializedError,
     ServiceNotSelectedError,
@@ -66,6 +75,7 @@ from .errors import (
     StartupCheckError,
     UnknownServiceError,
 )
+from .error_utils import serialize_error
 from .function_logging import configure_logging
 from .health import HealthCheckError, HealthCheckResult, ServiceHealthStatus, async_check_all_services, check_all_services
 from .keycloak import (
@@ -80,6 +90,7 @@ from .keycloak import (
     KeycloakTokenTemporaryError,
     TokenValidationError,
 )
+from .lifecycle import LifecycleEvent, LifecycleObserver
 from .observability import build_service_log_event
 from .retry import retry_call
 from .runtime_plan import (
