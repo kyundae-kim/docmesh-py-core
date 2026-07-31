@@ -17,12 +17,12 @@ from docmesh_py_core.factories import (
     create_postgres_client,
     create_sqlite_client,
     create_keycloak_client,
+    create_nats_client,
 )
 from docmesh_py_core.keycloak import KeycloakAuthService
 from test_docmesh_py_core.conftest import (
     docmesh_env_context,
     integration_service_is_configured,
-    NatsIntegrationConfig,
     keycloak_integration_discovery_is_configured,
     keycloak_integration_token_is_configured,
     require_integration_environment,
@@ -36,6 +36,7 @@ from docmesh_py_core.config import (
     OllamaConfig,
     PostgresConfig,
     SqliteConfig,
+    NatsConfig,
 )
 
 
@@ -131,6 +132,7 @@ def test_sqlite_wrapper_check_with_local_memory_database():
         pytest.param("milvus", MilvusConfig, create_milvus_client, id="milvus"),
         pytest.param("ollama", OllamaConfig, create_ollama_client, id="ollama"),
         pytest.param("langfuse", LangfuseConfig, create_langfuse_client, id="langfuse"),
+        pytest.param("nats", NatsConfig, create_nats_client, id="nats"),
     ],
 )
 def test_sync_wrapper_check_against_real_service(
@@ -158,7 +160,7 @@ def test_nats_builder_check_against_real_service():
     if not integration_service_is_configured("nats"):
         pytest.skip("NATS integration settings are not configured")
 
-    nats = NatsIntegrationConfig()
+    nats = NatsConfig()
     builder = create_nats_client(nats)
 
     result = asyncio.run(builder.check())

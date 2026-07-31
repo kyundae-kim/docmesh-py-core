@@ -111,7 +111,7 @@ CommonIntegrationConfig = _integration_config("CommonIntegrationConfig", CommonC
 # MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
 # OllamaIntegrationConfig = _integration_config("OllamaIntegrationConfig", OllamaConfig)
 # LangfuseIntegrationConfig = _integration_config("LangfuseIntegrationConfig", LangfuseConfig)
-NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
+# NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
 
 
 INTEGRATION_SERVICE_CONFIG_CLASSES = {
@@ -122,7 +122,7 @@ INTEGRATION_SERVICE_CONFIG_CLASSES = {
     'milvus': MilvusConfig,
     'ollama': OllamaConfig,
     'langfuse': LangfuseConfig,
-    'nats': NatsIntegrationConfig,
+    'nats': NatsConfig,
 }
 
 
