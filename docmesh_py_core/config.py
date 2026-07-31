@@ -1,4 +1,4 @@
-"""Compatibility facade for configuration models, loading, and diagnosis APIs."""
+"""Compatibility facade for the canonical ``docmesh-config`` API."""
 
 from .config_diagnostics import (
     diagnose_services,
@@ -34,29 +34,4 @@ from .settings import (
 )
 
 
-__all__ = [
-    "CommonConfig",
-    "ConfigError",
-    "ConfigIssue",
-    "DocmeshBaseSettings",
-    "EnvironmentDiagnosis",
-    "KeycloakConfig",
-    "KeycloakDiscoveryConfig",
-    "LangfuseConfig",
-    "MilvusConfig",
-    "MinioConfig",
-    "NatsConfig",
-    "OllamaConfig",
-    "PostgresConfig",
-    "SERVICE_CONFIG_TYPES",
-    "SUPPORTED_SERVICES",
-    "ServiceConfigs",
-    "ServiceConfigurationDiagnosis",
-    "SqliteConfig",
-    "diagnose_services",
-    "load_available_service_configs",
-    "load_service_configs",
-    "require_minio_bucket",
-    "validate_runtime_security",
-    "validate_service_requirements",
-]
+__all__ = [name for name in globals() if not name.startswith("_")]

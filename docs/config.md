@@ -47,6 +47,7 @@ production에서는 `MINIO_SECURE`와 `MINIO_CERT_CHECK`가 모두 `true`여야 
 
 | 환경변수 | 타입 | 기본값 | SDK 적용 위치 |
 | --- | --- | --- | --- |
+| `MILVUS_ENDPOINT` | string | 필수 | `MilvusClient(uri=...)` |
 | `MILVUS_DB_NAME` | string | `default` | `MilvusClient(db_name=...)` |
 | `MILVUS_REQUEST_TIMEOUT_SECONDS` | int, 1 이상 | `30` | `MilvusClient(timeout=...)` |
 | `MILVUS_SECURE` | bool | `false` | `MilvusClient(secure=...)` |

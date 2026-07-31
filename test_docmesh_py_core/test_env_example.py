@@ -61,7 +61,7 @@ def test_env_example_documents_all_expected_variables_without_real_secrets():
         "MINIO_BUCKET=",
         "MINIO_REQUEST_TIMEOUT_SECONDS=",
         "MINIO_MAX_RETRIES=",
-        "MILVUS_URI=",
+        "MILVUS_ENDPOINT=",
         "MILVUS_TOKEN=",
         "MILVUS_DB_NAME=",
         "MILVUS_COLLECTION=",

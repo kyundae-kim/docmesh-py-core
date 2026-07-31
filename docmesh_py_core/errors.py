@@ -1,33 +1,13 @@
 from __future__ import annotations
 
+from docmesh_config import (
+    ConfigurationError,
+    DocmeshConfigError,
+    InvalidRuntimePlanError,
+    UnknownServiceError,
+)
 
-class DocMeshError(Exception):
-    """Base class for stable, structured DocMesh failures."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        service: str | None = None,
-        reason_code: str = "docmesh_error",
-        remediation: str | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.service = service
-        self.reason_code = reason_code
-        self.remediation = remediation
-
-
-class ConfigurationError(DocMeshError, ValueError):
-    """Base error for invalid configuration or declarative runtime policy."""
-
-
-class InvalidRuntimePlanError(ConfigurationError):
-    """Raised before assembly when a runtime plan is empty or contradictory."""
-
-
-class UnknownServiceError(ConfigurationError):
-    """Raised when a service key is not part of the built-in catalog."""
+DocMeshError = DocmeshConfigError
 
 
 class ServiceLookupError(DocMeshError, LookupError):

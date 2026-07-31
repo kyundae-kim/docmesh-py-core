@@ -10,18 +10,12 @@ from .config import (
 from .function_logging import log_function_boundary
 from .health import HealthCheckError
 from .runtime_plan import HealthcheckPolicy, RuntimePlan, Service, StartupFailureMode
-from .service_catalog import SERVICE_CATALOG, ServiceDescriptor
+from .service_catalog import SERVICE_CATALOG
 from .service_clients import ServiceClientWrapper
 from .service_containers import (
     ServiceBundle, ServiceCloseError, ServiceRuntime, async_close_service_clients,
     close_service_clients,
 )
-def _create_service_client(
-    descriptor: ServiceDescriptor[Any],
-    config: Any,
-) -> Any:
-    """Create one selected client through the shared assembly path."""
-    return descriptor.factory(config)
 
 
 def _populate_service_clients(
@@ -32,9 +26,7 @@ def _populate_service_clients(
     """Create selected clients while preserving partial state for rollback."""
     for service, descriptor in SERVICE_CATALOG.items():
         if service in selected_services:
-            client = _create_service_client(
-                descriptor, getattr(configs, service.value),
-            )
+            client = descriptor.factory(getattr(configs, service.value))
             if client is not None:
                 clients[service.value if names_as_keys else service] = client
 

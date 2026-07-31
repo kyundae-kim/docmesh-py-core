@@ -123,7 +123,7 @@ def test_create_langfuse_client_returns_none_when_disabled():
             "MINIO_ENDPOINT": "minio.example.com:9000",
             "MINIO_ACCESS_KEY": "minio-access",
             "MINIO_SECRET_KEY": "minio-secret",
-            "MILVUS_URI": "http://milvus.example.com:19530",
+            "MILVUS_ENDPOINT": "http://milvus.example.com:19530",
             "OLLAMA_HOST": "http://ollama.example.com:11434",
         },
         services={"langfuse", "keycloak", "minio", "milvus", "ollama", "nats"},
@@ -291,6 +291,17 @@ def test_create_nats_client_preserves_connection_defaults():
     assert builder.servers == ["nats://n1:4222"]
     assert builder.name == "docmesh-py-core"
     assert builder.connect_timeout_seconds == 10
+
+
+def test_create_nats_client_preserves_explicit_connection_name():
+    settings = load_test_service_configs(
+        service_env("nats", overrides={"NATS_NAME": "worker"}),
+        services={"nats"},
+    )
+
+    builder = create_nats_client(settings.require_nats())
+
+    assert builder.name == "worker"
 
 
 def test_create_nats_client_applies_typed_reconnect_and_ping_options():

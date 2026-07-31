@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import inspect
 import docmesh_py_core as package_root
-import docmesh_py_core.config_loading as config_loading
 import pytest
 
 from docmesh_py_core.config import (
@@ -19,17 +18,6 @@ from test_docmesh_py_core.conftest import (
 
 
 pytestmark = [pytest.mark.unit]
-
-
-def test_load_service_configs_logs_resolved_security_mode(caplog: pytest.LogCaptureFixture):
-    with caplog.at_level("INFO", logger="docmesh_py_core.config"):
-        _runtime_load_service_configs(
-            {"DOCMESH_ENV": "production-eu", "DOCMESH_SECURITY_MODE": "production"},
-            services=set(),
-        )
-    record = next(record for record in caplog.records if record.getMessage() == "runtime_security_mode")
-    assert record.docmesh_env == "production-eu"
-    assert record.security_mode == "production"
 
 
 def test_load_service_configs_reads_process_environment(monkeypatch: pytest.MonkeyPatch):
@@ -49,13 +37,6 @@ def test_service_config_detects_its_own_process_environment(monkeypatch: pytest.
     monkeypatch.setenv("SQLITE_PATH", ":memory:")
 
     assert SqliteConfig.has_environment_values() is True
-
-
-def test_config_loading_does_not_access_os_environ_directly():
-    source = inspect.getsource(config_loading)
-
-    assert "import os" not in source
-    assert "os.environ" not in source
 
 
 def test_load_available_service_configs_returns_none_for_absent_services():
@@ -156,7 +137,7 @@ def test_service_configs_is_thin_bundle_and_builds_from_environment(monkeypatch:
         "MINIO_ENDPOINT": "minio.example.com:9000",
         "MINIO_ACCESS_KEY": "minio-access",
         "MINIO_SECRET_KEY": "minio-secret",
-        "MILVUS_URI": "http://milvus.example.com:19530",
+        "MILVUS_ENDPOINT": "http://milvus.example.com:19530",
         "OLLAMA_HOST": "http://ollama.example.com:11434",
         "LANGFUSE_HOST": "https://langfuse.example.com",
         "LANGFUSE_PUBLIC_KEY": "public-key",

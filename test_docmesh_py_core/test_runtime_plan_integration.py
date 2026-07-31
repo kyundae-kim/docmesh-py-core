@@ -8,8 +8,8 @@ from docmesh_py_core import (
     Service,
     assemble_service_runtime,
 )
+
 from test_docmesh_py_core.conftest import (
-    docmesh_env_context,
     integration_service_env,
     integration_service_is_configured,
     require_integration_environment,

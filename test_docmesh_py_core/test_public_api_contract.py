@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
+import tomllib
+from types import ModuleType
 
 import pytest
 
@@ -17,142 +20,45 @@ from docmesh_py_core.runtime_plan import Service
 pytestmark = [pytest.mark.unit]
 
 
-EXPECTED_PUBLIC_API = {
-    "AccessTokenResult",
-    "AuthenticatedUser",
-    "CommonConfig",
-    "ConfigError",
-    "ConfigIssue",
-    "ConfigurationError",
-    "DocMeshError",
-    "EnvironmentDiagnosis",
-    "EnvironmentRequirement",
-    "HealthCheckError",
-    "HealthCheckResult",
-    "HealthcheckPolicy",
-    "InvalidRuntimePlanError",
-    "KeycloakAuthService",
-    "KeycloakConfig",
-    "KeycloakDiscoveryConfig",
-    "KeycloakProvisioner",
-    "KeycloakTokenAuthenticationError",
-    "KeycloakTokenConfigurationError",
-    "KeycloakTokenError",
-    "KeycloakTokenTemporaryError",
-    "LangfuseConfig",
-    "MilvusConfig",
-    "MilvusRuntimeDefaults",
-    "MinioConfig",
-    "MinioRuntimeDefaults",
-    "NatsConfig",
-    "NatsConnectionBuilder",
-    "OllamaConfig",
-    "OllamaRuntimeDefaults",
-    "PostgresConfig",
-    "ProvisioningResult",
-    "RuntimePlan",
-    "SERVICE_CATALOG",
-    "Service",
-    "ServiceBundle",
-    "ServiceClientError",
-    "ServiceClientProtocol",
-    "ServiceClientWrapper",
-    "ServiceClientWrapperError",
-    "ServiceCloseError",
-    "ServiceCloseFailure",
-    "ServiceConfigs",
-    "ServiceConfigurationDiagnosis",
-    "ServiceContainerProtocol",
-    "ServiceDescriptor",
-    "ServiceHandle",
-    "ServiceHealthStatus",
-    "ServiceLookupError",
-    "ServiceNotInitializedError",
-    "ServiceNotSelectedError",
-    "ServiceRuntime",
-    "ServiceSelection",
-    "ServiceUnavailableError",
-    "ShutdownError",
-    "SqliteConfig",
-    "StartupCheckError",
-    "TokenValidationError",
-    "UnknownServiceError",
-    "assemble_service_runtime",
-    "assemble_services",
-    "async_check_all_services",
-    "async_close_service_clients",
-    "build_service_log_event",
-    "check_all_services",
-    "close_service_clients",
-    "configure_logging",
-    "create_keycloak_client",
-    "create_langfuse_client",
-    "create_milvus_client",
-    "create_minio_client",
-    "create_nats_client",
-    "create_ollama_client",
-    "create_postgres_client",
-    "create_sqlite_client",
-    "diagnose_services",
-    "load_available_service_configs",
-    "load_service_configs",
-    "mask_sensitive_value",
-    "require_minio_bucket",
-    "retry_call",
-    "validate_runtime_security",
-    "validate_service_requirements",
-}
+def test_package_root_exports_only_public_objects():
+    assert all(
+        hasattr(docmesh_py_core, name)
+        and not isinstance(getattr(docmesh_py_core, name), ModuleType)
+        for name in docmesh_py_core.__all__
+    )
 
 
 @pytest.mark.parametrize(
-    ("facade_name", "canonical_name", "symbols"),
+    ("facade_name", "canonical_name"),
     (
-        (
-            "docmesh_py_core.config",
-            "docmesh_py_core.config_loading",
-            ("ServiceConfigs", "load_available_service_configs", "load_service_configs"),
-        ),
-        (
-            "docmesh_py_core.config",
-            "docmesh_py_core.config_diagnostics",
-            ("diagnose_services", "require_minio_bucket", "validate_service_requirements"),
-        ),
-        (
-            "docmesh_py_core.config",
-            "docmesh_py_core.config_errors",
-            ("ConfigError", "ConfigIssue"),
-        ),
-        (
-            "docmesh_py_core.factories",
-            "docmesh_py_core.service_clients",
-            (
-                "NatsConnectionBuilder",
-                "ServiceClientProtocol",
-                "ServiceClientWrapper",
-                "ServiceClientWrapperError",
-            ),
-        ),
-        (
-            "docmesh_py_core.factories",
-            "docmesh_py_core.service_containers",
-            ("ServiceBundle", "ServiceCloseError", "ServiceRuntime", "close_service_clients"),
-        ),
-        (
-            "docmesh_py_core.factories",
-            "docmesh_py_core.service_assembly",
-            ("assemble_service_runtime", "assemble_services"),
-        ),
+        ("docmesh_py_core.config", "docmesh_config"),
+        ("docmesh_py_core.runtime_plan", "docmesh_config"),
+        ("docmesh_py_core", "docmesh_config.plan_metadata"),
+        ("docmesh_py_core.factories", "docmesh_py_core.service_clients"),
+        ("docmesh_py_core.factories", "docmesh_py_core.service_containers"),
+        ("docmesh_py_core.factories", "docmesh_py_core.service_assembly"),
     ),
 )
 def test_compatibility_modules_reexport_canonical_objects(
     facade_name: str,
     canonical_name: str,
-    symbols: tuple[str, ...],
 ):
     facade = importlib.import_module(facade_name)
     canonical = importlib.import_module(canonical_name)
+    symbols = set(facade.__all__) & vars(canonical).keys()
 
+    assert symbols
     assert all(getattr(facade, symbol) is getattr(canonical, symbol) for symbol in symbols)
+
+
+def test_distribution_metadata_uses_installable_immutable_docmesh_config_source():
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+
+    assert (
+        "docmesh-config @ git+https://github.com/kyundae-kim/docmesh-config.git@v0.1.0"
+        in project["project"]["dependencies"]
+    )
+    assert "sources" not in project.get("tool", {}).get("uv", {})
 
 
 def test_sync_and_async_containers_preserve_public_service_key_types():

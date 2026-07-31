@@ -95,8 +95,6 @@ class ServiceClientError(ServiceUnavailableError, RuntimeError):
 class ServiceClientWrapperError(ServiceClientError):
     """Health-check failure normalized by ``ServiceClientWrapper``."""
 
-    pass
-
 
 @dataclass
 class ServiceClientWrapper(Generic[ClientT]):

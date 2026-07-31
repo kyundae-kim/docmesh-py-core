@@ -5,6 +5,61 @@
 > Actions: ingest, update, query, lint, create, archive, delete
 > 500개 항목 초과 시 `log-YYYY.md`로 회전 후 새로 시작.
 
+## [2026-07-31] query | docmesh-config 적용 최적화
+
+- live repo에 `docmesh-config` 0.1.0을 설정·진단·runtime plan 단일 source of truth로 적용
+- 호환 shim을 유지하면서 중복 구현을 제거해 순 837줄 삭제
+- canonical 계약 전환: `MILVUS_ENDPOINT`, NATS 기본 이름, SQLite 경로 정규화, selected/configured 진단 구분
+- 검증:
+  - `uv run pytest -q` → 245 passed, 2 skipped, 1 warning
+  - sdist/wheel build 성공
+  - 격리 wheel 설치에서 uv source table만으로는 dependency resolution 실패함을 재현
+  - PEP 508 immutable Git reference 전환 후 격리 설치 및 import identity smoke 성공
+- 생성 파일:
+  - `queries/docmesh-config-adoption-optimization.md`
+- 업데이트 파일:
+  - `entities/docmesh-config.md`
+  - `comparisons/docmesh-config-vs-docmesh-py-core.md`
+  - `concepts/settings-system.md`
+  - `concepts/docmesh-sdk-overview.md`
+  - `concepts/health-check-pattern.md`
+  - `concepts/sensitive-value-masking.md`
+  - `index.md`
+
+## [2026-07-31] query | docmesh-config 계약 검증 방법
+
+- GitHub `v0.1.0` 태그를 clean checkout하여 실제 계약 검증
+- 확인 결과:
+  - `uv run --isolated --frozen --with-editable . pytest -q` → 81 passed
+  - API 문서와 package-root 공개 심볼 36/36 일치
+  - config facade 공개 심볼 24개 확인
+  - 문서·`.env.example`·설정 모델 환경변수 98/98/98 일치
+  - sdist/wheel 빌드 및 격리 wheel smoke 성공
+  - clean checkout의 단순 `uv run --frozen pytest`는 package 미설치로 import 실패함을 확인
+- 생성 파일:
+  - `queries/docmesh-config-contract-validation.md`
+- 업데이트 파일:
+  - `entities/docmesh-config.md` — 계약 검증 query backlink 추가
+  - `index.md` — Queries 등록, Total pages=24
+
+## [2026-07-31] ingest | docmesh-config v0.1.0 API, configuration, examples, environment template
+
+- GitHub 원본 4건을 버전 고정 불변 소스로 수집하고 본문 SHA-256 기록
+- 생성 파일:
+  - `raw/articles/docmesh-config-api-reference-v0.1.0.md`
+  - `raw/articles/docmesh-config-configuration-v0.1.0.md`
+  - `raw/articles/docmesh-config-examples-v0.1.0.md`
+  - `raw/articles/docmesh-config-env-example-v0.1.0.txt`
+  - `entities/docmesh-config.md`
+  - `comparisons/docmesh-config-vs-docmesh-py-core.md`
+- 업데이트 파일:
+  - `concepts/settings-system.md` — 환경변수 전용 로딩 계약과 패키지별 환경 키 차이 반영
+  - `concepts/health-check-pattern.md` — policy metadata와 실제 check 실행 경계 반영
+  - `concepts/sensitive-value-masking.md` — 별도 패키지의 secret-safe 출력 계약 반영
+  - `concepts/docmesh-sdk-overview.md` — 현재 공개 설정·조립 API 및 패키지 경계 반영
+  - `index.md` — 23개 페이지, 실제 raw source 6건으로 갱신
+- 검증 중 기존 `raw/project-docs/api.md`, `sdk.md`, `test.md` 대상 문서가 제거되어 관련 source 참조 14건이 깨진 상태임을 확인했으나, 선택한 경계 중심 수집 범위에서는 대량 정리하지 않음
+
 ## [2026-07-17] update | PostgreSQL DSN deprecation
 
 - `POSTGRES_DSN`과 개별 연결 필드의 혼용 금지 계약 반영

@@ -52,7 +52,7 @@ REQUIRED_SERVICE_ENV_KEYS = {
     "postgres": (("POSTGRES_HOST", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"),),
     "sqlite": (("SQLITE_PATH",),),
     "minio": (("MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"),),
-    "milvus": (("MILVUS_URI",),),
+    "milvus": (("MILVUS_ENDPOINT",),),
     "ollama": (("OLLAMA_HOST",),),
     "langfuse": (("LANGFUSE_ENABLED", "LANGFUSE_HOST", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"),),
     "nats": (("NATS_SERVERS",),),
@@ -93,44 +93,24 @@ def integration_common_config() -> CommonConfig:
         return CommonIntegrationConfig()
 
 
-class CommonIntegrationConfig(CommonConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='DOCMESH_', env_file='env/integration.env')
+def _integration_config(name: str, settings_cls: type):
+    return type(
+        name,
+        (settings_cls,),
+        {"__module__": __name__, "model_config": SettingsConfigDict(env_file="env/integration.env")},
+    )
 
 
-class KeycloakIntegrationDiscoveryConfig(KeycloakDiscoveryConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='KEYCLOAK_', env_file='env/integration.env')
-
-
-class KeycloakIntegrationConfig(KeycloakConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='KEYCLOAK_', env_file='env/integration.env')
-
-
-class PostgresIntegrationConfig(PostgresConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='POSTGRES_', env_file='env/integration.env')
-
-
-class SqliteIntegrationConfig(SqliteConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='SQLITE_', env_file='env/integration.env')
-
-
-class MinioIntegrationConfig(MinioConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='MINIO_', env_file='env/integration.env')
-
-
-class MilvusIntegrationConfig(MilvusConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='MILVUS_', env_file='env/integration.env')
-
-
-class OllamaIntegrationConfig(OllamaConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='OLLAMA_', env_file='env/integration.env')
-
-
-class LangfuseIntegrationConfig(LangfuseConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='LANGFUSE_', env_file='env/integration.env')
-
-
-class NatsIntegrationConfig(NatsConfig):
-    model_config = SettingsConfigDict(case_sensitive=False, env_prefix='NATS_', env_file='env/integration.env')
+CommonIntegrationConfig = _integration_config("CommonIntegrationConfig", CommonConfig)
+KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDiscoveryConfig", KeycloakDiscoveryConfig)
+KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
+PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
+SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
+MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
+MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
+OllamaIntegrationConfig = _integration_config("OllamaIntegrationConfig", OllamaConfig)
+LangfuseIntegrationConfig = _integration_config("LangfuseIntegrationConfig", LangfuseConfig)
+NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
 
 
 INTEGRATION_SERVICE_CONFIG_CLASSES = {
@@ -165,7 +145,7 @@ def base_integration_env() -> dict[str, str]:
         "MINIO_ACCESS_KEY": "placeholder-access-key",
         "MINIO_SECRET_KEY": "placeholder-secret-key",
         "MINIO_SECURE": "false",
-        "MILVUS_URI": "http://localhost:19530",
+        "MILVUS_ENDPOINT": "http://localhost:19530",
         "OLLAMA_HOST": "http://localhost:11434",
         "LANGFUSE_ENABLED": "false",
         "NATS_SERVERS": "nats://localhost:4222",
@@ -197,42 +177,30 @@ def apply_docmesh_env(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> N
         monkeypatch.setenv(key, _stringify_env_value(value))
 
 
+def _call_with_env(operation, env: dict[str, str] | None, *args, **kwargs):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        apply_docmesh_env(monkeypatch, env or {})
+        return operation(*args, **kwargs)
+
+
 def build_settings(settings_cls, env: dict[str, str] | None = None):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return settings_cls()
+    return _call_with_env(settings_cls, env)
 
 
-def load_test_service_configs(
-    env: dict[str, str] | None = None,
-    *,
-    services: set[str] | None = None,
-):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_service_configs(services=services)
+def load_test_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
+    return _call_with_env(_runtime_load_service_configs, env, services=services)
 
 
-def load_test_available_service_configs(
-    env: dict[str, str] | None = None,
-    *,
-    services: set[str] | None = None,
-):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env or {})
-        return _runtime_load_available_service_configs(services=services)
+def load_test_available_service_configs(env: dict[str, str] | None = None, *, services: set[str] | None = None):
+    return _call_with_env(_runtime_load_available_service_configs, env, services=services)
 
 
 def diagnose_test_services(env: dict[str, str], **kwargs):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env)
-        return _runtime_diagnose_services(**kwargs)
+    return _call_with_env(_runtime_diagnose_services, env, **kwargs)
 
 
 def assemble_test_services(env: dict[str, str], **kwargs):
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env)
-        return _runtime_assemble_services(**kwargs)
+    return _call_with_env(_runtime_assemble_services, env, **kwargs)
 
 
 async def assemble_test_service_runtime(env: dict[str, str], **kwargs):
@@ -255,7 +223,7 @@ def complete_service_env() -> dict[str, str]:
         "MINIO_ENDPOINT": "minio.example.com:9000",
         "MINIO_ACCESS_KEY": "minio-access",
         "MINIO_SECRET_KEY": "minio-secret",
-        "MILVUS_URI": "http://milvus.example.com:19530",
+        "MILVUS_ENDPOINT": "http://milvus.example.com:19530",
         "OLLAMA_HOST": "http://ollama.example.com:11434",
         "LANGFUSE_HOST": "https://langfuse.example.com",
         "LANGFUSE_PUBLIC_KEY": "public-key",

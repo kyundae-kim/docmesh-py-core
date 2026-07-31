@@ -38,34 +38,4 @@ from .service_factories import (
 )
 
 
-__all__ = [
-    "SERVICE_CATALOG",
-    "EnvironmentRequirement",
-    "MilvusRuntimeDefaults",
-    "MinioRuntimeDefaults",
-    "NatsConnectionBuilder",
-    "OllamaRuntimeDefaults",
-    "ServiceBundle",
-    "ServiceClientError",
-    "ServiceClientProtocol",
-    "ServiceClientWrapper",
-    "ServiceClientWrapperError",
-    "ServiceCloseError",
-    "ServiceCloseFailure",
-    "ServiceContainerProtocol",
-    "ServiceDescriptor",
-    "ServiceHandle",
-    "ServiceRuntime",
-    "assemble_service_runtime",
-    "assemble_services",
-    "async_close_service_clients",
-    "close_service_clients",
-    "create_keycloak_client",
-    "create_langfuse_client",
-    "create_milvus_client",
-    "create_minio_client",
-    "create_nats_client",
-    "create_ollama_client",
-    "create_postgres_client",
-    "create_sqlite_client",
-]
+__all__ = [name for name in globals() if not name.startswith("_")]
