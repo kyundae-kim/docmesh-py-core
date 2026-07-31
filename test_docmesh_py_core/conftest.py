@@ -109,7 +109,7 @@ SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteC
 # MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
 # MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
 # OllamaIntegrationConfig = _integration_config("OllamaIntegrationConfig", OllamaConfig)
-LangfuseIntegrationConfig = _integration_config("LangfuseIntegrationConfig", LangfuseConfig)
+# LangfuseIntegrationConfig = _integration_config("LangfuseIntegrationConfig", LangfuseConfig)
 NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
 
 
@@ -120,7 +120,7 @@ INTEGRATION_SERVICE_CONFIG_CLASSES = {
     'minio': MinioConfig,
     'milvus': MilvusConfig,
     'ollama': OllamaConfig,
-    'langfuse': LangfuseIntegrationConfig,
+    'langfuse': LangfuseConfig,
     'nats': NatsIntegrationConfig,
 }
 
@@ -147,7 +147,7 @@ def base_integration_env() -> dict[str, str]:
         # "MINIO_SECURE": "false",
         # "MILVUS_ENDPOINT": "http://localhost:19530",
         # "OLLAMA_HOST": "http://localhost:11434",
-        "LANGFUSE_ENABLED": "false",
+        # "LANGFUSE_ENABLED": "false",
         "NATS_SERVERS": "nats://localhost:4222",
     }
 
