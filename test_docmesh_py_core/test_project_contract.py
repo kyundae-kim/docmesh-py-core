@@ -41,19 +41,6 @@ def test_pytest_markers_are_registered_for_documented_test_slices():
     assert expected_markers.issubset(markers)
 
 
-def test_integration_common_config_returns_common_integration_settings_object(monkeypatch: pytest.MonkeyPatch):
-    class FakeCommonIntegrationConfig:
-        env = "integration"
-        healthcheck_enabled = True
-
-    monkeypatch.setattr(test_conftest, "CommonIntegrationConfig", FakeCommonIntegrationConfig)
-    monkeypatch.setattr(test_conftest, "parse_env_file", lambda _: {})
-
-    env = test_conftest.integration_common_config()
-
-    assert isinstance(env, FakeCommonIntegrationConfig)
-
-
 def test_package_declares_mandatory_service_dependencies_and_public_result_types():
     pyproject = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]

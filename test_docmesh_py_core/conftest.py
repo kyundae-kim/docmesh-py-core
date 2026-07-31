@@ -86,34 +86,6 @@ def _stringify_env_value(value: object) -> str:
     return str(value)
 
 
-def integration_common_config() -> CommonConfig:
-    env = base_integration_env()
-    env.update(parse_env_file(ROOT / 'env' / 'integration.env'))
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        apply_docmesh_env(monkeypatch, env)
-        return CommonIntegrationConfig()
-
-
-def _integration_config(name: str, settings_cls: type):
-    return type(
-        name,
-        (settings_cls,),
-        {"__module__": __name__, "model_config": SettingsConfigDict(env_file="env/integration.env")},
-    )
-
-
-CommonIntegrationConfig = _integration_config("CommonIntegrationConfig", CommonConfig)
-# KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDiscoveryConfig", KeycloakDiscoveryConfig)
-# KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
-# PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
-# SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
-# MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
-# MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
-# OllamaIntegrationConfig = _integration_config("OllamaIntegrationConfig", OllamaConfig)
-# LangfuseIntegrationConfig = _integration_config("LangfuseIntegrationConfig", LangfuseConfig)
-# NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
-
-
 INTEGRATION_SERVICE_CONFIG_CLASSES = {
     'keycloak': KeycloakConfig,
     'postgres': PostgresConfig,
@@ -126,35 +98,8 @@ INTEGRATION_SERVICE_CONFIG_CLASSES = {
 }
 
 
-def base_integration_env() -> dict[str, str]:
-    return {
-        "DOCMESH_ENV": INTEGRATION_ENV_NAME,
-        "DOCMESH_HEALTHCHECK_ENABLED": "true",
-        # "KEYCLOAK_URL": "https://kc.invalid",
-        # "KEYCLOAK_REALM": "docmesh",
-        # "KEYCLOAK_CLIENT_ID": "docmesh-client",
-        # "KEYCLOAK_CLIENT_SECRET": "placeholder-secret",
-        # "KEYCLOAK_VERIFY_SSL": "true",
-        # "POSTGRES_HOST": "localhost",
-        # "POSTGRES_PORT": "5432",
-        # "POSTGRES_DB": "docmesh",
-        # "POSTGRES_USER": "docmesh",
-        # "POSTGRES_PASSWORD": "placeholder-password",
-        # "POSTGRES_SSLMODE": "prefer",
-        # "SQLITE_PATH": ":memory:",
-        # "MINIO_ENDPOINT": "localhost:9000",
-        # "MINIO_ACCESS_KEY": "placeholder-access-key",
-        # "MINIO_SECRET_KEY": "placeholder-secret-key",
-        # "MINIO_SECURE": "false",
-        # "MILVUS_ENDPOINT": "http://localhost:19530",
-        # "OLLAMA_HOST": "http://localhost:11434",
-        # "LANGFUSE_ENABLED": "false",
-        "NATS_SERVERS": "nats://localhost:4222",
-    }
-
-
 def integration_service_env(service_name: str) -> dict[str, str]:
-    env = base_integration_env()
+    env = {}
     try:
         service_settings = INTEGRATION_SERVICE_CONFIG_CLASSES[service_name]()
     except ValidationError:
@@ -282,8 +227,8 @@ def docmesh_env_context(env: dict[str, str]):
         apply_docmesh_env(monkeypatch, env)
         yield env
 def require_integration_environment() -> None:
-    current_env = str(integration_common_config().env).strip().lower()
-    if current_env != INTEGRATION_ENV_NAME:
+    common_config = CommonConfig()
+    if common_config.env != INTEGRATION_ENV_NAME:
         pytest.skip("Set DOCMESH_ENV=integration to run real-service integration tests")
 
 
