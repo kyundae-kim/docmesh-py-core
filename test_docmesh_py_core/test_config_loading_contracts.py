@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import docmesh_py_core as package_root
 import pytest
 
 from docmesh_py_core.config import (
@@ -107,18 +106,6 @@ def test_service_configs_require_accessor_raises_structured_error_when_not_loade
         settings.require_postgres()
     assert exc_info.value.issues[0].service == "postgres"
     assert exc_info.value.issues[0].error_type == "service_not_loaded"
-
-
-def test_package_root_does_not_export_removed_config_helpers():
-    assert "KeycloakDiscoveryConfig" in package_root.__all__
-    assert "load_common_config" not in package_root.__all__
-    assert "load_settings" not in package_root.__all__
-    assert "require_keycloak_config" not in package_root.__all__
-    assert "require_langfuse_config" not in package_root.__all__
-    assert "require_minio_config" not in package_root.__all__
-    assert "require_milvus_config" not in package_root.__all__
-    assert "require_ollama_config" not in package_root.__all__
-    assert "require_nats_config" not in package_root.__all__
 
 
 def test_service_configs_is_thin_bundle_and_builds_from_environment(monkeypatch: pytest.MonkeyPatch):

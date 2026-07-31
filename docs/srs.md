@@ -103,8 +103,8 @@
 | FR-3.6 | startup 상태 확인 정책은 실행 계획만 제어해야 하며 별도의 환경변수 스위치가 명시적 실행 계획을 변경하면 안 된다. |
 | FR-3.7 | 선언한 서비스를 필수로 확인하는 운영 구성 및 Keycloak을 포함하는 인증 구성을 재사용 가능한 실행 계획 preset으로 제공해야 한다. |
 | FR-3.8 | 상태 확인 정책은 재시도 횟수를 1 이상, 재시도 간격을 0 이상으로 검증해야 한다. |
-| FR-3.9 | 시스템은 enabled 서비스, required 서비스, 대안 서비스 그룹 및 `HealthcheckPolicy`를 각각 입력받아 canonical `RuntimePlan`으로 정규화하는 공개 선언형 builder를 제공해야 한다. enabled는 선택 서비스 집합을 의미하며, builder는 하나 이상의 enabled 서비스, `required ⊆ enabled`, 대안 그룹의 enabled 포함 여부와 기존 FR-3.1~FR-3.4의 모든 무결성 규칙을 검증해야 한다. canonical 구현은 `docmesh-config`가 소유하고 `docmesh-py-core`는 공개 API에서 이를 재노출해야 한다. |
-| FR-3.10 | `RuntimePlan`은 기존 객체를 변경하지 않고 서비스를 선택 집합에 추가하거나 이미 선택된 서비스를 required로 승격한 새 plan을 반환하는 공개 불변 변형 API를 제공해야 한다. 변형은 서비스 선언 순서, 대안 그룹, healthcheck 정책, MinIO bucket 요구 및 그 밖의 기존 정책을 보존하고 전체 무결성을 다시 검증해야 하며, 동일 변형의 반복은 멱등적이어야 한다. 미선택 서비스를 required로 승격하거나 기존 정책을 무효화하는 변형은 자동으로 정책을 삭제하지 말고 구조화 계획 오류로 거부해야 한다. canonical 구현은 `docmesh-config`가 소유하고 `docmesh-py-core`는 공개 API에서 이를 재노출해야 한다. |
+| FR-3.9 | 시스템은 enabled 서비스, required 서비스, 대안 서비스 그룹 및 `HealthcheckPolicy`를 각각 입력받아 canonical `RuntimePlan`으로 정규화하는 공개 선언형 builder를 제공해야 한다. enabled는 선택 서비스 집합을 의미하며, builder는 하나 이상의 enabled 서비스, `required ⊆ enabled`, 대안 그룹의 enabled 포함 여부와 기존 FR-3.1~FR-3.4의 모든 무결성 규칙을 검증해야 한다. canonical 구현과 공개 API는 `docmesh-config`가 소유하며, `docmesh-py-core`는 해당 타입을 입력으로 사용하되 package root에서 재노출하지 않아야 한다. |
+| FR-3.10 | `RuntimePlan`은 기존 객체를 변경하지 않고 서비스를 선택 집합에 추가하거나 이미 선택된 서비스를 required로 승격한 새 plan을 반환하는 공개 불변 변형 API를 제공해야 한다. 변형은 서비스 선언 순서, 대안 그룹, healthcheck 정책, MinIO bucket 요구 및 그 밖의 기존 정책을 보존하고 전체 무결성을 다시 검증해야 하며, 동일 변형의 반복은 멱등적이어야 한다. 미선택 서비스를 required로 승격하거나 기존 정책을 무효화하는 변형은 자동으로 정책을 삭제하지 말고 구조화 계획 오류로 거부해야 한다. canonical 구현과 공개 API는 `docmesh-config`가 소유하며, `docmesh-py-core`는 해당 타입을 입력으로 사용하되 package root에서 재노출하지 않아야 한다. |
 
 ### FR-4. SQLite 동작
 

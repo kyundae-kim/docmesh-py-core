@@ -7,7 +7,9 @@ from docmesh_config import (
     UnknownServiceError,
 )
 
-DocMeshError = DocmeshConfigError
+
+class DocMeshError(DocmeshConfigError):
+    """Base error for failures owned by ``docmesh-py-core``."""
 
 
 class ServiceLookupError(DocMeshError, LookupError):

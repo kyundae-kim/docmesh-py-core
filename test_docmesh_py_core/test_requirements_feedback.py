@@ -8,7 +8,7 @@ import pytest
 import docmesh_py_core as package_root
 import docmesh_py_core.service_assembly as service_assembly
 import docmesh_py_core.service_factories as service_factories
-from docmesh_py_core import HealthcheckPolicy, RuntimePlan, Service, StartupFailureMode
+from docmesh_config import ConfigError, HealthcheckPolicy, RuntimePlan, Service, StartupFailureMode
 from docmesh_py_core.service_clients import ServiceClientWrapper
 from docmesh_py_core.service_containers import (
     ServiceBundle,
@@ -190,7 +190,7 @@ async def test_runtime_validation_failure_rolls_back_created_clients(
 def test_sync_preflight_failure_emits_bootstrap_failed_event():
     events = []
 
-    with pytest.raises(package_root.ConfigError):
+    with pytest.raises(ConfigError):
         assemble_test_services(
             {},
             plan=RuntimePlan(services=(Service.SQLITE.required(),)),
@@ -206,7 +206,7 @@ def test_sync_preflight_failure_emits_bootstrap_failed_event():
 def test_sync_startup_rejects_unsupported_timeout_before_client_creation(
     mock_sqlite_engine,
 ):
-    with pytest.raises(package_root.ConfigError) as exc_info:
+    with pytest.raises(ConfigError) as exc_info:
         assemble_test_services(
             {"SQLITE_PATH": ":memory:"},
             plan=RuntimePlan(

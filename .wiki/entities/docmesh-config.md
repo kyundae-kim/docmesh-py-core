@@ -34,7 +34,7 @@ confidence: high
 
 ## docmesh-py-core와의 경계
 
-2026-07-31 현재 이 저장소는 `docmesh-config` 0.1.0을 immutable Git tag로 의존하며, 설정 모델·로딩·진단·runtime plan 객체를 직접 re-export한다. 기존 `docmesh_py_core.config`, `settings`, `runtime_plan` 모듈은 소비자 import 호환성을 위한 얇은 shim이다.
+2026-07-31 현재 이 저장소는 `docmesh-config` 0.1.0을 immutable Git tag로 의존한다. `docmesh_py_core` package root 공개 API에서는 설정 모델·로딩·진단·runtime plan 객체를 재노출하지 않으며, 소비자는 해당 API를 `docmesh_config`에서 직접 import한다. 기존 `docmesh_py_core.config`, `settings`, `runtime_plan` 모듈은 소비자 import 호환성을 위한 얇은 shim이다.
 
 `docmesh-config`는 환경 입력과 실행 전 메타데이터를 담당하고, `docmesh-py-core`는 그 객체를 받아 client 생성, 동기·비동기 조립, 실제 health check, 종료 수명주기, Keycloak 인증·프로비저닝을 더한다. 적용 구조와 wheel 패키징 결정은 [[docmesh-config-adoption-optimization]], 상세 경계는 [[docmesh-config-vs-docmesh-py-core]]를 참조한다.
 

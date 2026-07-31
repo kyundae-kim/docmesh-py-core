@@ -5,6 +5,7 @@ from types import ModuleType
 
 import pytest
 
+import docmesh_config
 import docmesh_py_core
 from docmesh_py_core.config import CommonConfig, ServiceConfigs
 from docmesh_py_core.factories import (
@@ -26,12 +27,25 @@ def test_package_root_exports_only_public_objects():
     )
 
 
+def test_package_root_does_not_reexport_docmesh_config_public_api():
+    upstream_objects = {
+        id(getattr(docmesh_config, name))
+        for name in docmesh_config.__all__
+    }
+    reexported = {
+        name
+        for name in docmesh_py_core.__all__
+        if id(getattr(docmesh_py_core, name)) in upstream_objects
+    }
+
+    assert reexported == set()
+
+
 @pytest.mark.parametrize(
     ("facade_name", "canonical_name"),
     (
         ("docmesh_py_core.config", "docmesh_config"),
         ("docmesh_py_core.runtime_plan", "docmesh_config"),
-        ("docmesh_py_core", "docmesh_config.plan_metadata"),
         ("docmesh_py_core.factories", "docmesh_py_core.service_clients"),
         ("docmesh_py_core.factories", "docmesh_py_core.service_containers"),
         ("docmesh_py_core.factories", "docmesh_py_core.service_assembly"),

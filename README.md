@@ -57,7 +57,7 @@ uv sync
 
 `assemble_services()`는 동기 전용 direct API이며, `plan=...`으로 정책을 전달합니다. CLI·배치처럼 이벤트 루프가 없고 NATS를 사용하지 않는 제한된 통합에만 사용합니다. 동기·비동기 조립 모두 같은 `RuntimePlan`을 정책 입력으로 사용합니다. 서비스별 `*Config`와 `create_*_client()`는 특정 SDK 옵션이나 domain API를 직접 제어해야 할 때 유지되는 저수준 API입니다.
 
-기존 `docmesh_py_core.config`와 `docmesh_py_core.factories` 모듈은 import 호환성을 위한 facade입니다. 신규 코드는 package root에서 공개 API를 import하세요.
+기존 `docmesh_py_core.config`, `docmesh_py_core.settings`, `docmesh_py_core.runtime_plan` 모듈은 import 호환성을 위한 facade입니다. 신규 코드는 설정·진단·runtime plan API를 `docmesh_config`에서, client·lifecycle API를 `docmesh_py_core` package root에서 import하세요. `docmesh_py_core` package root는 `docmesh-config`의 공개 심볼을 재노출하지 않습니다.
 
 ### 표준: `RuntimePlan` 기반 bootstrap
 
@@ -67,11 +67,13 @@ uv sync
 4. `async with` 종료 시 생성된 client를 정리합니다.
 
 ```python
-from docmesh_py_core import (
+from docmesh_config import (
     HealthcheckPolicy,
     RuntimePlan,
     Service,
     diagnose_services,
+)
+from docmesh_py_core import (
     service_lifespan,
 )
 
@@ -143,7 +145,8 @@ startup healthcheck는 `RuntimePlan.healthcheck`만 제어합니다. `DOCMESH_HE
 #### 예시: Keycloak 토큰 획득
 
 ```python
-from docmesh_py_core import CommonConfig, KeycloakAuthService, KeycloakConfig
+from docmesh_config import CommonConfig, KeycloakConfig
+from docmesh_py_core import KeycloakAuthService
 
 common = CommonConfig()
 keycloak = KeycloakConfig()
@@ -179,7 +182,8 @@ print(token.token_type, token.expires_in)
 #### 예시: PostgreSQL 사용
 
 ```python
-from docmesh_py_core import close_service_clients, create_postgres_client, load_service_configs
+from docmesh_config import load_service_configs
+from docmesh_py_core import close_service_clients, create_postgres_client
 
 settings = load_service_configs(services={"postgres"})
 postgres = create_postgres_client(settings.require_postgres())
@@ -195,7 +199,8 @@ close_service_clients([postgres])
 #### 예시: SQLite 사용
 
 ```python
-from docmesh_py_core import create_sqlite_client, load_service_configs
+from docmesh_config import load_service_configs
+from docmesh_py_core import create_sqlite_client
 
 settings = load_service_configs(services={"sqlite"})
 sqlite = create_sqlite_client(settings.require_sqlite())
@@ -227,7 +232,8 @@ sqlite.close()
 #### 예시: SQLite + NATS만 사용
 
 ```python
-from docmesh_py_core import create_nats_client, create_sqlite_client, load_service_configs
+from docmesh_config import load_service_configs
+from docmesh_py_core import create_nats_client, create_sqlite_client
 
 settings = load_service_configs(
     services={"sqlite", "nats"},
@@ -251,7 +257,8 @@ assert settings.minio is None
 ### 예시: 서비스별 Keycloak config로 토큰 획득 및 사용자 정보 추출
 
 ```python
-from docmesh_py_core import KeycloakAuthService, KeycloakConfig
+from docmesh_config import KeycloakConfig
+from docmesh_py_core import KeycloakAuthService
 
 keycloak = KeycloakConfig()
 auth = KeycloakAuthService(keycloak)
@@ -273,9 +280,8 @@ print(user.sub, user.preferred_username)
 
 대표 공개 타입/함수:
 
-- 설정: 서비스별 `*Config`, `ServiceConfigs`, `load_service_configs`, `load_available_service_configs`, `diagnose_services`
 - 생성 함수: 8개 서비스의 `create_*_client`
-- 계획/카탈로그: `Service`, `ServiceSelection`, `RuntimePlan`, `HealthcheckPolicy`, `SERVICE_CATALOG`
+- 계획 연동/카탈로그: `docmesh_config.RuntimePlan`을 입력으로 받는 API, `SERVICE_CATALOG`, runtime plan preset
 - 런타임: `ServiceBundle`, `ServiceRuntime`, `ServiceHandle`, `assemble_services`, `assemble_service_runtime`
 - 헬스/종료: `check_all_services`, `async_check_all_services`, `close_service_clients`, `async_close_service_clients`
 - Keycloak: `KeycloakAuthService`, `KeycloakProvisioner`
@@ -285,8 +291,8 @@ print(user.sub, user.preferred_username)
 
 - 일반 애플리케이션 lifecycle에는 typed `RuntimePlan`과 `assemble_service_runtime()`을 표준으로 사용합니다.
 - `assemble_services()`는 NATS가 없는 동기 전용 direct 통합에 한정합니다.
-- 서비스별 config/factory API는 direct-api-when-needed 경로로 유지합니다.
-- `load_service_configs()`는 direct 경로에서 서비스 묶음을 검증하는 기본 로더입니다.
+- 서비스별 config는 `docmesh_config`에서 가져오고, core의 서비스별 factory는 direct-api-when-needed 경로로 유지합니다.
+- `docmesh_config.load_service_configs()`는 direct 경로에서 서비스 묶음을 검증하는 기본 로더입니다.
 - 서비스 생성은 `ServiceFactoryRegistry` 대신 `create_*_client()` 함수 중심입니다.
 - `ServiceClientWrapper`는 `check()`/`close()`/민감정보 마스킹을 표준화합니다.
 - NATS만 예외적으로 `NatsConnectionBuilder`를 반환하며 실제 연결은 비동기로 수행됩니다.

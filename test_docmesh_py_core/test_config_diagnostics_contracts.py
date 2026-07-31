@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import docmesh_py_core as package_root
 import pytest
 
 from docmesh_py_core.config import (
@@ -8,7 +7,6 @@ from docmesh_py_core.config import (
     ConfigError,
     ConfigIssue,
     KeycloakConfig,
-    diagnose_services as runtime_diagnose_services,
     require_minio_bucket,
     validate_service_requirements,
     validate_runtime_security,
@@ -94,10 +92,6 @@ def test_diagnose_services_strict_mode_reports_ambiguous_alternative_selection()
 
     assert diagnosis.selected_services == frozenset({"postgres", "sqlite"})
     assert any(issue.error_type == "ambiguous_service_alternative" for issue in diagnosis.issues)
-
-
-def test_diagnosis_api_is_exported_from_the_package_root():
-    assert package_root.diagnose_services is runtime_diagnose_services
 
 
 def test_validate_service_requirements_accepts_required_and_one_of_services():

@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from docmesh_config import HealthcheckPolicy, RuntimePlan, Service
 from docmesh_py_core import (
-    HealthcheckPolicy,
-    RuntimePlan,
-    Service,
     assemble_service_runtime,
 )
 

@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-import docmesh_py_core as package_root
-from docmesh_py_core import (
+from docmesh_config import (
     HealthcheckPolicy,
     InvalidRuntimePlanError,
     RuntimePlan,
@@ -21,10 +20,6 @@ def test_healthcheck_policy_validates_retry_configuration():
         HealthcheckPolicy(attempts=0)
     with pytest.raises(InvalidRuntimePlanError, match="retry_delay_seconds"):
         HealthcheckPolicy(retry_delay_seconds=-1)
-
-
-def test_startup_failure_mode_is_exported_from_package_root():
-    assert package_root.StartupFailureMode is StartupFailureMode
 
 
 @pytest.mark.asyncio
