@@ -105,7 +105,7 @@ CommonIntegrationConfig = _integration_config("CommonIntegrationConfig", CommonC
 KeycloakIntegrationDiscoveryConfig = _integration_config("KeycloakIntegrationDiscoveryConfig", KeycloakDiscoveryConfig)
 KeycloakIntegrationConfig = _integration_config("KeycloakIntegrationConfig", KeycloakConfig)
 # PostgresIntegrationConfig = _integration_config("PostgresIntegrationConfig", PostgresConfig)
-SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
+# SqliteIntegrationConfig = _integration_config("SqliteIntegrationConfig", SqliteConfig)
 # MinioIntegrationConfig = _integration_config("MinioIntegrationConfig", MinioConfig)
 # MilvusIntegrationConfig = _integration_config("MilvusIntegrationConfig", MilvusConfig)
 # OllamaIntegrationConfig = _integration_config("OllamaIntegrationConfig", OllamaConfig)
@@ -116,7 +116,7 @@ NatsIntegrationConfig = _integration_config("NatsIntegrationConfig", NatsConfig)
 INTEGRATION_SERVICE_CONFIG_CLASSES = {
     'keycloak': KeycloakIntegrationConfig,
     'postgres': PostgresConfig,
-    'sqlite': SqliteIntegrationConfig,
+    'sqlite': SqliteConfig,
     'minio': MinioConfig,
     'milvus': MilvusConfig,
     'ollama': OllamaConfig,
@@ -140,7 +140,7 @@ def base_integration_env() -> dict[str, str]:
         # "POSTGRES_USER": "docmesh",
         # "POSTGRES_PASSWORD": "placeholder-password",
         # "POSTGRES_SSLMODE": "prefer",
-        "SQLITE_PATH": ":memory:",
+        # "SQLITE_PATH": ":memory:",
         # "MINIO_ENDPOINT": "localhost:9000",
         # "MINIO_ACCESS_KEY": "placeholder-access-key",
         # "MINIO_SECRET_KEY": "placeholder-secret-key",

@@ -24,7 +24,6 @@ from test_docmesh_py_core.conftest import (
     KeycloakIntegrationConfig,
     KeycloakIntegrationDiscoveryConfig,
     NatsIntegrationConfig,
-    SqliteIntegrationConfig,
     keycloak_integration_discovery_is_configured,
     keycloak_integration_token_is_configured,
     require_integration_environment,
@@ -35,6 +34,7 @@ from docmesh_py_core.config import (
     MinioConfig,
     OllamaConfig,
     PostgresConfig,
+    SqliteConfig,
 )
 
 
@@ -109,7 +109,7 @@ def test_sqlite_wrapper_check_with_local_memory_database():
             "SQLITE_PATH": ":memory:",
         },
     ):
-        sqlite = SqliteIntegrationConfig()
+        sqlite = SqliteConfig()
         client = create_sqlite_client(sqlite)
         try:
             result = client.check()
@@ -124,6 +124,7 @@ def test_sqlite_wrapper_check_with_local_memory_database():
     ("service_name", "config_type", "client_factory"),
     [
         pytest.param("postgres", PostgresConfig, create_postgres_client, id="postgres"),
+        pytest.param("sqlite", SqliteConfig, create_sqlite_client, id="sqlite"),
         pytest.param("minio", MinioConfig, create_minio_client, id="minio"),
         pytest.param("milvus", MilvusConfig, create_milvus_client, id="milvus"),
         pytest.param("ollama", OllamaConfig, create_ollama_client, id="ollama"),
