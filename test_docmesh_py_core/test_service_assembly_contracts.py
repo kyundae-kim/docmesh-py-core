@@ -30,14 +30,15 @@ pytestmark = [pytest.mark.unit]
 def test_assemble_services_builds_selected_clients_and_checks_startup(mock_sqlite_engine):
     bundle = assemble_services(
         {"SQLITE_PATH": ":memory:"},
-        services={"postgres", "sqlite"},
-        required={"sqlite"},
-        one_of=({"postgres", "sqlite"},),
-        check_on_startup=True,
+        plan=RuntimePlan(
+            services=(Service.POSTGRES, Service.SQLITE.required()),
+            one_of=({Service.POSTGRES, Service.SQLITE},),
+            healthcheck=HealthcheckPolicy(on_startup=True),
+        ),
     )
 
     assert isinstance(bundle, ServiceBundle)
-    assert bundle.selected_services == frozenset({"sqlite"})
+    assert bundle.selected_services == frozenset({"postgres", "sqlite"})
     assert bundle.required_services == frozenset({"sqlite"})
     assert bundle.clients["sqlite"].unwrap() is mock_sqlite_engine
     mock_sqlite_engine.test_connection.exec_driver_sql.assert_called_once_with("SELECT 1")
@@ -57,8 +58,7 @@ def test_assemble_services_builds_and_closes_minio(monkeypatch):
             "MINIO_ACCESS_KEY": "access",
             "MINIO_SECRET_KEY": "secret",
         },
-        services={"minio"},
-        required={"minio"},
+        plan=RuntimePlan(services=(Service.MINIO.required(),)),
     )
 
     assert bundle.clients["minio"].unwrap() is minio_client
@@ -71,7 +71,7 @@ def test_assemble_services_rejects_async_nats_lifecycle():
     with pytest.raises(ConfigError) as exc_info:
         assemble_services(
             {"NATS_SERVERS": "nats://n1:4222"},
-            services={"nats"},
+            plan=RuntimePlan(services=(Service.NATS,)),
         )
 
     assert exc_info.value.issues[0].error_type == "unsupported_sync_assembly"
@@ -90,13 +90,13 @@ def test_service_bundle_and_assembly_are_public_package_exports():
 
 
 def test_service_assembly_public_signatures_exclude_test_only_hooks():
-    assert tuple(inspect.signature(runtime_assemble_service_runtime).parameters) == ("plan",)
+    assert tuple(inspect.signature(runtime_assemble_service_runtime).parameters) == (
+        "plan",
+        "observer",
+    )
     assert tuple(inspect.signature(runtime_assemble_services).parameters) == (
-        "services",
-        "required",
-        "one_of",
-        "check_on_startup",
-        "parallel_healthchecks",
+        "plan",
+        "observer",
     )
 
 

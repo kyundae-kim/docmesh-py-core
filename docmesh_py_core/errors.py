@@ -1,33 +1,15 @@
 from __future__ import annotations
 
-
-class DocMeshError(Exception):
-    """Base class for stable, structured DocMesh failures."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        service: str | None = None,
-        reason_code: str = "docmesh_error",
-        remediation: str | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.service = service
-        self.reason_code = reason_code
-        self.remediation = remediation
+from docmesh_config import (
+    ConfigurationError,
+    DocmeshConfigError,
+    InvalidRuntimePlanError,
+    UnknownServiceError,
+)
 
 
-class ConfigurationError(DocMeshError, ValueError):
-    """Base error for invalid configuration or declarative runtime policy."""
-
-
-class InvalidRuntimePlanError(ConfigurationError):
-    """Raised before assembly when a runtime plan is empty or contradictory."""
-
-
-class UnknownServiceError(ConfigurationError):
-    """Raised when a service key is not part of the built-in catalog."""
+class DocMeshError(DocmeshConfigError):
+    """Base error for failures owned by ``docmesh-py-core``."""
 
 
 class ServiceLookupError(DocMeshError, LookupError):
@@ -40,6 +22,22 @@ class ServiceNotSelectedError(ServiceLookupError):
 
 class ServiceNotInitializedError(ServiceLookupError):
     """Raised when a selected service did not produce a runtime client."""
+
+
+class ServiceClientTypeError(ServiceLookupError, TypeError):
+    """Raised when a runtime client does not match the requested concrete type."""
+
+
+class RuntimeHealthDescriptorError(ConfigurationError):
+    """Raised when runtime health metadata is inconsistent with owned clients."""
+
+
+class ServiceAssemblyError(DocMeshError, RuntimeError):
+    """Base error for failures while assembling an owned service container."""
+
+
+class ServiceClientCreationError(ServiceAssemblyError):
+    """Raised when a selected service factory cannot create its client."""
 
 
 class ServiceUnavailableError(DocMeshError):

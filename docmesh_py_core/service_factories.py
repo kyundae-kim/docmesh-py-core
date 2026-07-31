@@ -23,10 +23,13 @@ from .settings import (
 )
 
 
+_DEFAULT_NATS_CONNECTION_NAME = "docmesh-py-core"
+
+
 @log_function_boundary()
 def create_keycloak_client(config: KeycloakConfig) -> ServiceClientWrapper:
     """Create a wrapped Keycloak auth client without performing startup checks."""
-    client = KeycloakAuthService(config)
+    client = KeycloakAuthService(config, allowed_algorithms=("RS256",))
     return ServiceClientWrapper(client=client, service_name='keycloak', healthcheck=client.fetch_access_token)
 
 
@@ -93,7 +96,7 @@ def create_minio_client(config: MinioConfig) -> ServiceClientWrapper[Minio]:
 def create_milvus_client(config: MilvusConfig) -> ServiceClientWrapper[MilvusClient]:
     """Create a wrapped Milvus client with a collection-list health probe."""
     client = MilvusClient(
-        uri=config.uri,
+        uri=config.endpoint,
         token=config.token or '',
         db_name=config.db_name,
         timeout=config.request_timeout_seconds,
@@ -159,7 +162,7 @@ def create_nats_client(config: NatsConfig) -> NatsConnectionBuilder:
     """Create a lazy NATS builder without opening a persistent connection."""
     return NatsConnectionBuilder(
         servers=list(config.servers),
-        name=config.name,
+        name=config.name if "name" in config.model_fields_set else _DEFAULT_NATS_CONNECTION_NAME,
         connect_timeout_seconds=config.connect_timeout_seconds,
         max_reconnect_attempts=config.max_reconnect_attempts,
         reconnect_time_wait_seconds=config.reconnect_time_wait_seconds,

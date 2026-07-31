@@ -3,11 +3,10 @@ from __future__ import annotations
 import pytest
 
 import docmesh_py_core as package_root
+from docmesh_config import Service, StartupFailureMode
 from docmesh_py_core import runtime_presets
 from docmesh_py_core import (
     SERVICE_CATALOG,
-    Service,
-    StartupFailureMode,
     authenticated_runtime_plan,
     production_runtime_plan,
 )

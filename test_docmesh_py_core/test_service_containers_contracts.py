@@ -16,6 +16,7 @@ from docmesh_py_core.factories import (
     async_close_service_clients,
     close_service_clients,
 )
+from docmesh_py_core.runtime_plan import RuntimePlan, Service
 from test_docmesh_py_core.conftest import assemble_test_services as assemble_services
 from test_docmesh_py_core.conftest import load_test_service_configs
 
@@ -96,8 +97,7 @@ def test_service_container_protocol_exposes_minimal_consumer_runtime_contract():
 def test_service_bundle_context_manager_closes_clients(mock_sqlite_engine):
     with assemble_services(
         {"SQLITE_PATH": ":memory:"},
-        services={"sqlite"},
-        required={"sqlite"},
+        plan=RuntimePlan(services=(Service.SQLITE.required(),)),
     ) as bundle:
         assert bundle.clients["sqlite"].unwrap() is mock_sqlite_engine
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from docmesh_py_core import RuntimePlan, Service
+from docmesh_config import RuntimePlan, Service
 from test_docmesh_py_core.conftest import diagnose_test_services
 
 

@@ -45,6 +45,11 @@ class ServiceContainerProtocol(Protocol):
     def selected_services(self) -> frozenset[str]: ...
 
     def get_client(self, service: Service | str) -> Any: ...
+    def require_client(
+        self,
+        service: Service | str,
+        expected_type: type[ClientT],
+    ) -> ClientT: ...
     def check(self, **kwargs: Any) -> Any: ...
     def close(self) -> Any: ...
 
@@ -94,8 +99,6 @@ class ServiceClientError(ServiceUnavailableError, RuntimeError):
 
 class ServiceClientWrapperError(ServiceClientError):
     """Health-check failure normalized by ``ServiceClientWrapper``."""
-
-    pass
 
 
 @dataclass

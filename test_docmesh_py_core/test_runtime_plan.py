@@ -8,13 +8,17 @@ import pytest
 
 pytestmark = [pytest.mark.unit]
 
-from docmesh_py_core import (
+from docmesh_config import (
     ConfigurationError,
-    DocMeshError,
+    DocmeshConfigError,
     HealthcheckPolicy,
     InvalidRuntimePlanError,
     RuntimePlan,
     Service,
+    diagnose_services,
+)
+from docmesh_py_core import (
+    DocMeshError,
     ServiceClientWrapper,
     ServiceDescriptor,
     ServiceHandle,
@@ -23,7 +27,6 @@ from docmesh_py_core import (
     StartupCheckError,
     SERVICE_CATALOG,
     assemble_service_runtime,
-    diagnose_services,
 )
 from docmesh_py_core.factories import ServiceRuntime
 from test_docmesh_py_core.conftest import (
@@ -107,7 +110,7 @@ def test_runtime_plan_rejects_contradictory_declarations(kwargs, reason_code):
 
     assert exc_info.value.reason_code == reason_code
     assert isinstance(exc_info.value, ConfigurationError)
-    assert isinstance(exc_info.value, DocMeshError)
+    assert isinstance(exc_info.value, DocmeshConfigError)
 
 
 @pytest.mark.asyncio
@@ -125,8 +128,6 @@ async def test_assemble_service_runtime_accepts_plan_as_its_only_policy_input(mo
     assert sqlite.unwrap() is mock_sqlite_engine
     await runtime.close()
     mock_sqlite_engine.dispose.assert_called_once_with()
-
-    assert tuple(inspect.signature(assemble_service_runtime).parameters) == ("plan",)
 
 
 def test_diagnose_services_accepts_runtime_plan_as_its_only_selection_input():
