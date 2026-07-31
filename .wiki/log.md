@@ -5,6 +5,23 @@
 > Actions: ingest, update, query, lint, create, archive, delete
 > 500개 항목 초과 시 `log-YYYY.md`로 회전 후 새로 시작.
 
+## [2026-08-01] query | 소비자 구현 소스 최소화를 위한 docmesh-config 개선점
+
+- live repo와 설치된 `docmesh-config` 0.1.0 공개 API를 재검증
+- 확인된 개선 우선순위:
+  - P0: 설정을 한 번만 읽고 config+diagnosis를 반환하는 public runtime resolver
+  - P0: 선언형 RuntimePlan builder와 불변 변형 API
+  - P1: canonical configuration catalog와 범용 production policy
+  - P2: package registry 배포와 호환 facade 제거 계획
+- 근거:
+  - downstream preflight 98줄과 `docmesh_config` private 심볼 import 확인
+  - config facade 109줄, runtime preset 46줄, service catalog 175줄 확인
+  - `uv run pytest -q` → 229 passed, 3 warnings
+  - `uv build` 성공, wheel metadata는 `Requires-Dist: docmesh-config`로 source 위치를 보존하지 않음
+- 업데이트 파일:
+  - `queries/docmesh-config-adoption-optimization.md`
+  - `index.md`
+
 ## [2026-07-31] query | docmesh-config 적용 최적화
 
 - live repo에 `docmesh-config` 0.1.0을 설정·진단·runtime plan 단일 source of truth로 적용
